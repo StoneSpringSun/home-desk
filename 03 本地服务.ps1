@@ -801,8 +801,39 @@ try {
     if ($script:RestartRequested) {
         Start-Sleep -Milliseconds 500
         $svcPath = $PSCommandPath
+        if (-not $svcPath) { $svcPath = $MyInvocation.MyCommand.Path }
+        $argStr = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $svcPath + '"'
+        $ok = $false
         try {
-            Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$svcPath`"" -WindowStyle Hidden
+            $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ('powershell.exe ' + $argStr); CurrentDirectory = $Root }
+            if ($r -and $r.ReturnValue -eq 0) { $ok = $true; Log-Line '已发起重启新进程（WMI）' }
         } catch {}
+        if (-not $ok) {
+            try {
+                Start-Process -FilePath 'powershell.exe' -ArgumentList $argStr -WindowStyle Hidden -WorkingDirectory $Root -ErrorAction Stop
+                Log-Line '已发起重启新进程'
+            } catch {
+                Log-Line ('重启失败：' + $_.Exception.Message)
+            }
+        }
+        # 确认新进程是否已接手监听；若未接手则在本进程内重新加载服务脚本（不依赖子进程）
+        $up = $false
+        for ($i = 0; $i -lt 8; $i++) {
+            Start-Sleep -Milliseconds 300
+            try {
+                $tcp = New-Object Net.Sockets.TcpClient
+                $iar = $tcp.BeginConnect('127.0.0.1', $Port, $null, $null)
+                if ($iar.AsyncWaitHandle.WaitOne(200)) {
+                    $tcp.EndConnect($iar)
+                    $up = $true
+                }
+                $tcp.Close()
+                if ($up) { break }
+            } catch {}
+        }
+        if (-not $up) {
+            Log-Line '外部重启未生效，改为进程内重新加载服务脚本'
+            try { & $svcPath } catch { Log-Line ('进程内重启失败：' + $_.Exception.Message) }
+        }
     }
 }
