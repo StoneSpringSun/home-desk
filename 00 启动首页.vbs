@@ -1,56 +1,51 @@
-' HomeDesk launcher - double click to start local service + app window
-' Uses the built-in Edge/Chrome on Windows; no browser installation needed.
+' HomeDesk v2.0 launcher
+' Double click: start local service (PowerShell 5.1, hidden) + open app window with built-in Edge/Chrome.
+' No browser download, no Python, no admin rights needed.
 Option Explicit
-Dim fso, ws, root, ps, svc, url, b, browsers, i, ok, http
+Dim fso, ws, root, svc, url, i, b, browsers, f
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set ws  = CreateObject("WScript.Shell")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
-ps   = "powershell.exe"
-svc  = root & "\03 " & Chr(26412) & Chr(22320) & Chr(26381) & Chr(21153) & ".ps1"
 url  = "http://127.0.0.1:8397/"
 
-If Not fso.FileExists(svc) Then
-  MsgBox "Service script not found: " & svc, 16, "HomeDesk"
+Function ServiceOnline()
+  Dim h
+  ServiceOnline = False
+  On Error Resume Next
+  Set h = CreateObject("MSXML2.XMLHTTP")
+  h.Open "GET", url & "api/health", False
+  h.Send
+  If Err.Number = 0 Then
+    If h.Status = 200 Then ServiceOnline = True
+  End If
+  Err.Clear
+  On Error GoTo 0
+End Function
+
+svc = ""
+For Each f In fso.GetFolder(root).Files
+  If LCase(fso.GetExtensionName(f.Name)) = "ps1" And Left(f.Name, 2) = "03" Then svc = f.Path
+Next
+
+If svc = "" Then
+  MsgBox "Local service script (03 *.ps1) not found in:" & vbCrLf & root, 16, "HomeDesk"
   WScript.Quit 1
 End If
 
-' Check whether the local service is already running
-ok = False
-On Error Resume Next
-Set http = CreateObject("MSXML2.XMLHTTP")
-http.Open "GET", url & "api/health", False
-http.Send
-If Err.Number = 0 Then
-  If http.Status = 200 Then ok = True
-End If
-Err.Clear
-On Error GoTo 0
-
-If Not ok Then
+If Not ServiceOnline() Then
   ws.CurrentDirectory = root
-  ws.Run """" & ps & """ -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & svc & """", 0, False
-  For i = 1 To 24
+  ws.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & svc & """", 0, False
+  For i = 1 To 30
     WScript.Sleep 400
-    ok = False
-    On Error Resume Next
-    Set http = CreateObject("MSXML2.XMLHTTP")
-    http.Open "GET", url & "api/health", False
-    http.Send
-    If Err.Number = 0 Then
-      If http.Status = 200 Then ok = True
-    End If
-    Err.Clear
-    On Error GoTo 0
-    If ok Then Exit For
+    If ServiceOnline() Then Exit For
   Next
 End If
 
-If Not ok Then
-  MsgBox "Local service failed to start. Please run 03 service script manually.", 16, "HomeDesk"
+If Not ServiceOnline() Then
+  MsgBox "Local service failed to start." & vbCrLf & vbCrLf & "Please run this command in PowerShell to see the error:" & vbCrLf & "powershell -ExecutionPolicy Bypass -File """ & svc & """", 16, "HomeDesk"
   WScript.Quit 1
 End If
 
-' Prefer the built-in Edge/Chrome app window (no address bar, looks like a native desktop app)
 browsers = Array( _
   "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", _
   "C:\Program Files\Microsoft\Edge\Application\msedge.exe", _
@@ -67,7 +62,7 @@ For i = 0 To UBound(browsers)
 Next
 
 If b <> "" Then
-  ws.Run """" & b & """ --app=""" & url & """ --window-size=1440,900", 1, False
+  ws.Run """" & b & """ --app=""" & url & """ --window-size=1440,940", 1, False
 Else
   ws.Run url, 1, False
 End If
