@@ -1,0 +1,25 @@
+{
+  "product": "首页工作台 HomeDesk",
+  "repo": "LoveLittleStar/home-desk",
+  "branch": "main",
+  "apiBase": "https://api.github.com",
+  "checkIntervalHours": 6,
+  "autoCheck": true,
+  "autoInstall": false,
+  "manifestPath": "04 版本清单.json",
+  "feedbackEmail": "1304110390@qq.com",
+  "whitelist": [
+    "01 首页.html",
+    "04 版本清单.json",
+    "05 使用说明.md",
+    "06 妙招库.json"
+  ],
+  "protected": [
+    "本地数据.json",
+    "02 更新配置.json",
+    "更新状态.json",
+    "运行日志.md",
+    "反馈记录.md",
+    "_备份"
+  ]
+}
