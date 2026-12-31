@@ -1,6 +1,6 @@
 {
   "product": "首页工作台 HomeDesk",
-  "repo": "LoveLittleStar/home-desk",
+  "repo": "StoneSpringSun/home-desk",
   "branch": "main",
   "apiBase": "https://api.github.com",
   "checkIntervalHours": 6,
