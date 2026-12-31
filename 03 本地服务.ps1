@@ -734,6 +734,14 @@ try { $listener.Start() } catch {
 }
 Log-Line "服务启动 v$((Get-Version).version)，端口 $Port"
 Save-Status (Get-Status)
+$st0 = Get-Status
+if ($st0.restartNeeded -or $st0.state -eq 'updated') {
+    Set-Prop $st0 'restartNeeded' $false
+    Set-Prop $st0 'state' 'uptodate'
+    Set-Prop $st0 'hasUpdate' $false
+    Set-Prop $st0 'message' ('已是最新版本 ' + (Get-Version).version)
+    Save-Status $st0
+}
 
 $lastCheck = [DateTime]::MinValue
 $st = Get-Status
