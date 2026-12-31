@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首页工作台 · HomeDesk</title>
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#ffffff; --panel2:#f1f4fa; --line:#e5e9f2;
+  --txt:#1e2433; --muted:#6b768c; --accent:#4f46e5; --accent2:#7c3aed;
+  --ok:#059669; --warn:#d97706; --err:#dc2626; --shadow:0 6px 24px rgba(30,41,59,.06);
+  --radius:14px;
+}
+body.dark{
+  --bg:#10141f; --panel:#1a2030; --panel2:#222a3d; --line:#2e374d;
+  --txt:#e8ecf6; --muted:#98a4bd; --accent:#818cf8; --accent2:#a78bfa;
+  --ok:#34d399; --warn:#fbbf24; --err:#f87171; --shadow:0 6px 24px rgba(0,0,0,.25);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--txt);font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:7px 13px;transition:.15s}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.primary:hover{filter:brightness(1.08);color:#fff}
+button.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+button.ghost:hover{background:var(--panel2);color:var(--txt)}
+button.sm{padding:4px 9px;font-size:12px}
+button.danger{color:var(--err);border-color:var(--err)}
+input,select,textarea{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 11px;outline:none}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+textarea{resize:vertical}
+a{color:var(--accent);text-decoration:none}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.app{display:flex;min-height:100vh}
+.rail{width:206px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px;font-weight:700;font-size:16px}
+.brand .logo{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-size:17px}
+.nav{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:none;background:transparent;color:var(--muted);text-align:left;width:100%}
+.nav:hover{background:var(--panel2);color:var(--txt)}
+.nav.active{background:linear-gradient(90deg,rgba(79,70,229,.13),rgba(124,58,237,.06));color:var(--accent);font-weight:600}
+.nav .ico{font-size:16px;width:20px;text-align:center}
+.rail-foot{margin-top:auto;padding:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.main{flex:1;min-width:0;padding:22px 30px 40px;max-width:1360px}
+.topbar{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.topbar h1{font-size:20px;margin:0}
+.spacer{flex:1}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.chip.upd{background:#fef3c7;color:#b45309;border-color:#fde68a}
+.chip.ok{background:#d1fae5;color:#065f46;border-color:#a7f3d0}
+body.dark .chip.upd{background:#4a3410;color:#fcd34d;border-color:#78531a}
+body.dark .chip.ok{background:#0d3b2e;color:#6ee7b7;border-color:#1c5c46}
+.hero{background:linear-gradient(135deg,rgba(79,70,229,.09),rgba(124,58,237,.04)),var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px 26px;box-shadow:var(--shadow);margin-bottom:22px}
+.hero h2{margin:0 0 6px;font-size:18px}
+.omni{display:flex;gap:10px;margin-top:14px}
+.omni input{flex:1;font-size:15px;padding:13px 16px;border-radius:12px}
+.sug{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.sug span{font-size:12px;color:var(--muted)}
+.sug button{border-radius:99px;font-size:12px;padding:4px 11px;background:var(--panel2)}
+.sec-head{display:flex;align-items:center;gap:10px;margin:22px 0 12px}
+.sec-head h3{margin:0;font-size:15px}
+.gen{display:flex;gap:8px;margin-bottom:14px}
+.gen input{flex:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;min-height:150px}
+.card-head{display:flex;align-items:center;gap:8px;font-weight:600}
+.card-head .ci{font-size:18px}
+.card-head .x{margin-left:auto;opacity:0;transition:.15s}
+.card:hover .card-head .x{opacity:1}
+.card-body{flex:1;font-size:13px;color:var(--muted)}
+.panel{display:none}
+.panel.active{display:block}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+.box h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.row input[type=text],.row input[type=number]{flex:1;min-width:120px}
+.todo-item{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.todo-item.done span{text-decoration:line-through;color:var(--muted)}
+.todo-item .del{margin-left:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px}
+.tabs button{font-size:12px;padding:5px 11px;border-radius:99px}
+.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.table{width:100%;border-collapse:collapse;font-size:12px}
+.table th,.table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.table th{color:var(--muted);font-weight:600}
+.bar{height:8px;border-radius:99px;background:var(--panel2);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.toolgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.tool{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:5px}
+.tool:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.tool .ti{font-size:20px}
+.tool b{font-size:13px}
+.tool small{color:var(--muted);font-size:11px}
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;place-items:center;z-index:50;padding:20px}
+.modal-mask.show{display:grid}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;width:min(720px,96vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.2)}
+.modal-h{padding:15px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;font-weight:700}
+.modal-b{padding:18px 20px;overflow:auto}
+.modal-b textarea{width:100%;min-height:130px;font-family:Consolas,monospace;font-size:12px}
+.toast{position:fixed;right:22px;bottom:22px;background:var(--txt);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transform:translateY(8px);transition:.2s;z-index:99;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.log{font:12px/1.6 Consolas,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;max-height:260px;overflow:auto;white-space:pre-wrap}
+.meter{font-size:42px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:2px}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 10px;font-size:13px}
+.kv .k{color:var(--muted)}
+.skill{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:7px}
+.skill .tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;background:var(--panel2);padding:2px 7px;border-radius:6px;color:var(--muted)}
+.skill pre{white-space:pre-wrap;font:12px/1.5 inherit;margin:0;color:var(--txt)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><div class="logo">◈</div><div>首页工作台<small class="muted" style="display:block;font-weight:400;font-size:11px">HomeDesk · 第一屏</small></div></div>
+    <button class="nav active" data-view="home"><span class="ico">⌂</span>第一屏</button>
+    <button class="nav" data-view="tools"><span class="ico">🧰</span>小工具箱</button>
+    <button class="nav" data-view="project"><span class="ico">📁</span>项目入口</button>
+    <button class="nav" data-view="skills"><span class="ico">⚡</span>妙招 / 技能</button>
+    <button class="nav" data-view="update"><span class="ico">🔄</span>更新中心</button>
+    <button class="nav" data-view="feedback"><span class="ico">💬</span>意见反馈</button>
+    <button class="nav" data-view="settings"><span class="ico">⚙️</span>设置与数据</button>
+    <div class="rail-foot">
+      <div id="svcState">本地服务连接中…</div>
+      <div id="verFoot" style="margin-top:4px"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <h1 id="viewTitle">第一屏</h1>
+      <div class="spacer"></div>
+      <span class="chip" id="updateChip">版本检测中</span>
+      <button class="sm" id="topFeedback" title="给产品提建议或报问题">💬 反馈</button>
+      <button class="sm" id="themeBtn" title="切换深浅色">🌗</button>
+    </div>
+
+    <!-- 第一屏 -->
+    <section class="panel active" id="panel-home">
+      <div class="hero">
+        <h2>今天想做什么？</h2>
+        <div class="muted small">一个入口完成：打开网站 / 搜索 / 调用妙招 / 一句话生成专属卡片。所有小工具都在本机，不上传、不另装软件。</div>
+        <div class="omni">
+          <input id="omni" placeholder="输入网址、关键词、任务描述；输入 / 唤起妙招…" autocomplete="off">
+          <button class="primary" id="omniGo">开始 →</button>
+        </div>
+        <div class="sug">
+          <span>试试：</span>
+          <button data-sug="/">/ 妙招菜单</button>
+          <button data-sug="做一个倒计时卡片：中期自评 2027-01-13">一句话生成卡片</button>
+          <button data-sug="JSON 格式化">JSON 格式化</button>
+          <button data-sug="图片压缩">图片压缩</button>
+          <button data-sug="打开项目工作台">打开项目工作台</button>
+        </div>
+      </div>
+
+      <div class="sec-head"><h3>我的卡片</h3><span class="chip" id="cardCount">0 张</span><div class="spacer"></div><span class="small muted">卡片可自定义、可删除，数据保存在本机</span></div>
+      <div class="gen">
+        <input id="genInput" placeholder="一句话生成专属卡片，例如：加一个常用链接卡片：GitHub https://github.com ｜ 做一个倒计时卡片：中期自评 2027-01-13 ｜ 加一个速记卡片：会议要点">
+        <button class="primary" id="genBtn">＋ 生成卡片</button>
+      </div>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <!-- 小工具箱 -->
+    <section class="panel" id="panel-tools">
+      <div class="muted small" style="margin-bottom:14px">把平时要装软件 / 开网站才能用的零碎功能焊进首页，全部本地离线运行。</div>
+      <div class="toolgrid" id="toolgrid"></div>
+    </section>
+
+    <!-- 项目 -->
+    <section class="panel" id="panel-project">
+      <div class="grid2">
+        <div class="box">
+          <h3>📁 项目进度工作台 <span class="chip" id="wbStatus">检测中</span></h3>
+          <div class="muted small" id="wbSummary">正在读取本机工作台状态…</div>
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="primary" id="openWorkbench">打开项目进度工作台 →</button>
+            <button id="openSwitchboard">打开技能启停台</button>
+            <button id="openKnowledge">打开个人知识库</button>
+          </div>
+          <div class="small muted" style="margin-top:12px">这些入口在设置里可改成任意本机路径或网址；不在本机的同事只看到自己配的入口。</div>
+        </div>
+        <div class="box">
+          <h3>📌 今日待办 & 速记</h3>
+          <div class="row"><input type="text" id="todoIn" placeholder="写一条待办，回车添加"><button class="primary" id="todoAdd">添加</button></div>
+          <div id="todoList"></div>
+          <h3 style="margin-top:18px">📝 速记</h3>
+          <textarea id="noteIn" placeholder="随手记一句，自动保存到本机…" style="width:100%;min-height:70px"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- 妙招 -->
+    <section class="panel" id="panel-skills">
+      <div class="row">
+        <input type="text" id="skillSearch" placeholder="搜索妙招 / 技能（名称、分类、提示词）">
+        <span class="chip" id="skillCount">0 条</span>
+      </div>
+      <div class="grid2" id="skillList"></div>
+    </section>
+
+    <!-- 更新中心 -->
+    <section class="panel" id="panel-update">
+      <div class="grid2">
+        <div class="box">
+          <h3>🔄 GitHub 产品库更新</h3>
+          <div class="kv" id="updKv"></div>
+          <div class="row" style="margin-top:14px">
+            <button class="primary" id="btnCheck">立即检查更新</button>
+            <button id="btnUpdate">立即安装更新</button>
+            <button class="ghost" id="btnRefresh">刷新状态</button>
+          </div>
+          <div class="small muted" style="margin-top:10px">本地服务会按设定的间隔自动检查 GitHub 仓库；发现新版时在顶部显示提示。更新只替换白名单程序文件，<b>绝不覆盖你的待办、速记、卡片、配置与备份</b>，覆盖前自动备份。</div>
+        </div>
+        <div class="box">
+          <h3>📋 更新说明 / 最近日志</h3>
+          <div class="log" id="updNotes">尚无检查记录</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 意见反馈 -->
+    <section class="panel" id="panel-feedback">
+      <div class="grid2">
+        <div class="box">
+          <h3>💬 意见反馈 <span class="chip" id="fbTarget">收件人加载中…</span></h3>
+          <div class="small muted" style="margin-bottom:12px">写下建议或遇到的问题，一键唤起本机邮件客户端发给维护者。无需安装任何插件，也不保存邮箱账号密码。</div>
+          <div class="row">
+            <label>反馈类型</label>
+            <select id="fbType" style="width:130px">
+              <option>功能建议</option><option>问题反馈</option><option>使用体验</option><option>其他</option>
+            </select>
+            <label>联系方式（选填）</label>
+            <input type="text" id="fbContact" placeholder="邮箱 / 微信，方便回复你">
+          </div>
+          <textarea id="fbContent" placeholder="请描述你的建议，或遇到的问题、复现步骤…" style="width:100%;min-height:150px"></textarea>
+          <div class="row" style="margin-top:10px">
+            <label><input type="checkbox" id="fbDiag" checked> 附带版本与运行日志（便于定位问题，不含个人数据）</label>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button class="primary" id="fbMail">📧 打开邮件客户端发送</button>
+            <button id="fbQqMail">QQ 邮箱网页版</button>
+            <button class="ghost" id="fbCopy">复制反馈内容</button>
+          </div>
+          <div class="small muted" style="margin-top:10px">点发送后会打开你电脑上默认的邮件应用（或 QQ 邮箱网页版），确认收件人与正文后点「发送」即可；同时在《反馈记录.md》留一份本机备份。</div>
+        </div>
+        <div class="box">
+          <h3>📮 发送说明与留档</h3>
+          <div class="kv" id="fbKv"></div>
+          <div class="log" id="fbGuide" style="margin-top:14px">如果你希望直接把反馈发到维护者邮箱，请用「📧 打开邮件客户端发送」；若电脑上没有配置邮件客户端，可点「QQ 邮箱网页版」，或「复制反馈内容」后粘贴到任意邮箱发送。
+
+隐私说明：本功能只组装一封邮件，不读取你的邮箱内容，不要求填写邮箱密码；诊断信息仅包含版本号、系统标识与最近 6 行本地运行日志。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="panel" id="panel-settings">
+      <div class="grid2">
+        <div class="box">
+          <h3>⚙️ GitHub 更新配置</h3>
+          <div class="row"><label style="width:96px">仓库</label><input type="text" id="cfgRepo" placeholder="owner/repo"></div>
+          <div class="row"><label style="width:96px">分支</label><input type="text" id="cfgBranch" placeholder="main"></div>
+          <div class="row"><label style="width:96px">间隔(小时)</label><input type="number" id="cfgInterval" min="0.1" step="0.5"></div>
+          <div class="row"><label><input type="checkbox" id="cfgAutoCheck"> 定时自动检查</label><label><input type="checkbox" id="cfgAutoInstall"> 发现新版自动安装</label></div>
+          <div class="row"><label style="width:96px">反馈邮箱</label><input type="text" id="cfgFeedbackEmail" placeholder="1304110390@qq.com"></div>
+          <button class="primary" id="saveCfg">保存配置</button>
+          <div class="small muted" style="margin-top:10px">私有仓库可设置环境变量 <code>GITHUB_TOKEN</code>（不写入配置文件）。反馈邮箱用于「意见反馈」的收件人，默认 1304110390@qq.com。</div>
+        </div>
+        <div class="box">
+          <h3>💾 本机数据与入口</h3>
+          <div class="row"><button id="exportData">导出数据 JSON</button><button id="importData">导入数据</button><button class="danger" id="resetCards">恢复默认卡片</button></div>
+          <div class="row" style="margin-top:12px"><label style="width:96px">工作台路径</label><input type="text" id="pathWorkbench"></div>
+          <div class="row"><label style="width:96px">启停台路径</label><input type="text" id="pathSwitchboard"></div>
+          <div class="row"><label style="width:96px">知识库路径</label><input type="text" id="pathKnowledge"></div>
+          <button class="primary" id="savePaths">保存入口</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-mask" id="mask"><div class="modal">
+  <div class="modal-h"><span id="modalTitle">工具</span><div class="spacer"></div><button class="sm ghost" id="modalClose">✕ 关闭</button></div>
+  <div class="modal-b" id="modalBody"></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const API = (path, opt={}) => fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opt)).then(r=>r.json());
+const $ = s => document.querySelector(s);
+const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const copy = t => navigator.clipboard?.writeText(t).then(()=>toast('已复制到剪贴板')).catch(()=>toast('复制失败'));
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.remove('show'),2300);}
+
+const DEFAULT_DATA = {
+  tasks: [], notes: '', cards: null,
+  paths: {
+    workbench: 'E:\\AI\\AI成果\\05 项目工作台\\项目进度工作台.html',
+    switchboard: 'http://127.0.0.1:8399',
+    knowledge: 'E:\\AI\\个人知识库\\00 知识库导航.md'
+  },
+  settings: { theme: 'light' }
+};
+const BUILTIN_CARDS = [
+  {id:'c_todo', icon:'✅', type:'todo', title:'今日待办', desc:'直接在卡片里打勾，自动保存'},
+  {id:'c_note', icon:'📝', type:'note', title:'速记备忘', desc:'一句话草稿，本机持久化'},
+  {id:'c_pomo', icon:'⏱️', type:'pomo', title:'番茄钟', desc:'25 分钟专注 / 5 分钟休息'},
+  {id:'c_project', icon:'📁', type:'link', title:'项目进度工作台', desc:'任务、看板、甘特、输入接口', url:'__workbench__'},
+  {id:'c_tools', icon:'🧰', type:'action', title:'小工具箱', desc:'文本 / JSON / 图片 / 哈希…', action:'tools'},
+  {id:'c_update', icon:'🔄', type:'action', title:'GitHub 更新中心', desc:'定期查产品库、一键升级', action:'update'}
+];
+let DATA = JSON.parse(JSON.stringify(DEFAULT_DATA));
+let STATUS = {};
+let SKILLS = [];
+let saveTimer = null;
+function save(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
+  if(API) API('/api/data',{method:'POST',body:JSON.stringify(DATA)}).catch(()=>{});
+  try{localStorage.setItem('homedesk_data',JSON.stringify(DATA))}catch(e){}
+},250);}
+
+// ---------- 卡片渲染 ----------
+function getCards(){return Array.isArray(DATA.cards) ? DATA.cards : BUILTIN_CARDS;}
+function renderCards(){
+  const cs=getCards(); $('#cardCount').textContent=cs.length+' 张';
+  $('#cards').innerHTML=cs.map(c=>{
+    let body='';
+    if(c.type==='todo'){
+      const undone=(DATA.tasks||[]).filter(t=>!t.done);
+      body=`<div style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow:auto">`+
+        (undone.length?undone.slice(0,5).map(t=>`<label class="todo-item"><input type="checkbox" data-todo="${esc(t.id)}"><span>${esc(t.text)}</span></label>`).join(''):'<span class="small muted">暂无待办，在下方输入框添加</span>')+
+        `</div><div class="row" style="margin:0"><input type="text" class="card-todo-in" placeholder="新待办，回车添加" style="padding:5px 8px"><button class="sm primary card-todo-add">＋</button></div>`;
+    } else if(c.type==='note'){
+      body=`<textarea class="card-note" style="width:100%;min-height:82px;border:none;background:var(--panel2);padding:8px" placeholder="随手记…">${esc(DATA.notes||'')}</textarea>`;
+    } else if(c.type==='pomo'){
+      body=`<div class="meter" id="pomoClock">25:00</div><div class="row" style="margin:0"><button class="sm primary" id="pomoStart">开始</button><button class="sm" id="pomoReset">重置</button><span class="small muted" id="pomoTip">专注 25 分钟</span></div>`;
+    } else if(c.type==='link'){
+      body=`<div>${esc(c.desc||'')}</div><button class="sm primary card-open" data-url="${esc(c.url||'')}">打开 →</button>`;
+    } else if(c.type==='clock'){
+      body=`<div class="meter" id="cdClock">--天 --:--:--</div><div class="small muted" id="cdTip">${esc(c.desc||'')}</div>`;
+    } else {
+      body=`<div>${esc(c.desc||'')}</div><button class="sm primary card-action" data-action="${esc(c.action||'tools')}">进入 →</button>`;
+    }
+    return `<div class="card" data-card="${esc(c.id)}">
+      <div class="card-head"><span class="ci">${esc(c.icon||'🗂️')}</span><span>${esc(c.title)}</span>
+      <button class="sm ghost x" data-delcard="${esc(c.id)}" title="删除卡片">✕</button></div>
+      <div class="card-body">${body}</div></div>`;
+  }).join('');
+  bindCards();
+}
+function bindCards(){
+  document.querySelectorAll('[data-delcard]').forEach(b=>b.onclick=()=>{
+    DATA.cards=getCards().filter(c=>c.id!==b.dataset.delcard);save();renderCards();toast('卡片已移除（设置里可恢复默认）');
+  });
+  document.querySelectorAll('[data-todo]').forEach(ch=>ch.onchange=()=>{
+    const t=(DATA.tasks||[]).find(x=>x.id===ch.dataset.todo);if(t){t.done=ch.checked;save();renderCards();renderTodos();}
+  });
+  document.querySelectorAll('.card-todo-add').forEach(b=>b.onclick=()=>addTodo(b.parentElement.querySelector('input').value));
+  document.querySelectorAll('.card-todo-in').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')addTodo(i.value)});
+  document.querySelectorAll('.card-note').forEach(t=>t.oninput=()=>{DATA.notes=t.value;save();$('#noteIn').value=t.value});
+  document.querySelectorAll('.card-open').forEach(b=>b.onclick=()=>openTarget(b.dataset.url));
+  document.querySelectorAll('.card-action').forEach(b=>b.onclick=()=>{
+    if(b.dataset.action==='tools')showView('tools');else if(b.dataset.action==='update')showView('update');
+  });
+  initPomo(); initCountdowns();
+}
+function addTodo(text){
+  text=(text||'').trim();if(!text)return;
+  DATA.tasks=DATA.tasks||[];DATA.tasks.push({id:'t'+Date.now()+Math.random().toString(16).slice(2,6),text,done:false});
+  save();renderCards();renderTodos();toast('已添加待办');
+}
+function renderTodos(){
+  $('#todoList').innerHTML=(DATA.tasks||[]).map(t=>
+    `<div class="todo-item ${t.done?'done':''}"><input type="checkbox" data-tt="${esc(t.id)}" ${t.done?'checked':''}><span>${esc(t.text)}</span><button class="sm ghost del" data-td="${esc(t.id)}">✕</button></div>`).join('')||'<div class="small muted">暂无待办</div>';
+  document.querySelectorAll('[data-tt]').forEach(c=>c.onchange=()=>{const t=DATA.tasks.find(x=>x.id===c.dataset.tt);t.done=c.checked;save();renderCards();renderTodos()});
+  document.querySelectorAll('[data-td]').forEach(b=>b.onclick=()=>{DATA.tasks=DATA.tasks.filter(x=>x.id!==b.dataset.td);save();renderCards();renderTodos()});
+}
+let pomoTimer=null,pomoLeft=1500;
+function initPomo(){
+  const el=$('#pomoClock');if(!el)return;
+  const paint=()=>{const m=String(Math.floor(pomoLeft/60)).padStart(2,'0'),s=String(pomoLeft%60).padStart(2,'0');el.textContent=m+':'+s};
+  if(pomoTimer)clearInterval(pomoTimer);
+  $('#pomoStart').onclick=()=>{
+    if(pomoTimer){clearInterval(pomoTimer);pomoTimer=null;$('#pomoStart').textContent='继续';return}
+    $('#pomoStart').textContent='暂停';
+    pomoTimer=setInterval(()=>{pomoLeft--;paint();if(pomoLeft<=0){clearInterval(pomoTimer);pomoTimer=null;toast('番茄钟结束，休息一下');pomoLeft=1500;$('#pomoStart').textContent='开始'}},1000);
+  };
+  $('#pomoReset').onclick=()=>{clearInterval(pomoTimer);pomoTimer=null;pomoLeft=1500;paint();$('#pomoStart').textContent='开始'};
+  paint();
+}
+let cdTimer=null;
+function initCountdowns(){
+  if(cdTimer)clearInterval(cdTimer);
+  const paint=()=>{
+    document.querySelectorAll('[id^="cdClock"]').forEach(el=>{
+      const c=el.closest('[data-card]');const card=getCards().find(x=>x.id===c?.dataset.card);
+      if(!card||!card.date){el.textContent='未设置日期';return}
+      const diff=new Date(card.date+'T00:00:00')-new Date();
+      if(isNaN(diff)){el.textContent='日期格式错误';return}
+      if(diff<=0){el.textContent='已到期';return}
+      const d=Math.floor(diff/86400000),h=Math.floor(diff%86400000/3600000),m=Math.floor(diff%3600000/60000),s=Math.floor(diff%60000/1000);
+      el.textContent=`${d}天 ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    });
+  };
+  paint();cdTimer=setInterval(paint,1000);
+}
+// 一句话生成卡片
+function generateCard(line){
+  line=(line||'').trim();if(!line)return toast('先写一句话描述卡片');
+  line=line.replace(/^(做一个|加一个|新建|创建)/,'').replace(/卡片[：:]?/,'').trim();
+  let card={id:'c_'+Date.now().toString(36),icon:'🗂️',type:'note',title:'新卡片',desc:''};
+  let m=line.match(/(?:倒计时|倒数)[：:]?\s*(.+?)\s+(\d{4}[-/]\d{1,2}[-/]\d{1,2})/);
+  if(m){card={...card,icon:'⏳',type:'clock',title:m[1].trim(),date:m[2].replace(/\//g,'-'),desc:'目标日期 '+m[2]};}
+  else if((m=line.match(/(?:常用链接|链接|网址)[：:]?\s*(.+?)\s+(https?:\/\/\S+)/i))){
+    card={...card,icon:'🔗',type:'link',title:m[1].trim(),url:m[2],desc:m[2]};
+  }
+  else if((m=line.match(/(https?:\/\/\S+)/i))){
+    let host='';try{host=new URL(m[1]).hostname}catch(e){host=m[1]}
+    card={...card,icon:'🔗',type:'link',title:host,url:m[1],desc:m[1]};
+  }
+  else if(/速记|备忘|笔记|要点/.test(line)){
+    card={...card,icon:'📝',type:'note',title:line.replace(/(速记|备忘|笔记|要点)/g,'').trim()||'速记备忘',desc:'一句话草稿，本机持久化'};
+  }
+  else if(/工具|JSON|文本|图片|哈希|编码|压缩/.test(line)){
+    card={...card,icon:'🧰',type:'action',action:'tools',title:line,desc:'点击打开小工具箱'};
+  }
+  else {card={...card,title:line.slice(0,18),desc:'自定义速记卡片'};}
+  DATA.cards=getCards().concat([card]);save();renderCards();toast('已生成卡片「'+card.title+'」');
+}
+
+// ---------- 工具箱 ----------
+const TOOLS=[
+  {id:'text',icon:'✍️',name:'文本处理',desc:'大小写 / 去重 / 行号 / 字数 / 正则替换'},
+  {id:'json',icon:'{}',name:'JSON 格式化',desc:'美化 / 压缩 / 校验 / 提取字段'},
+  {id:'codec',icon:'🔐',name:'编码与哈希',desc:'Base64 / URL / SHA-256 / UUID'},
+  {id:'image',icon:'🖼️',name:'图片压缩缩放',desc:'本地 Canvas 压缩，可调质量与最大边'},
+  {id:'time',icon:'🕒',name:'时间戳换算',desc:'Unix 秒/毫秒 ↔ 本地时间'},
+  {id:'color',icon:'🎨',name:'颜色转换',desc:'HEX / RGB / HSL 互转与预览'},
+  {id:'regex',icon:'🔍',name:'正则测试',desc:'实时高亮匹配与捕获组'},
+  {id:'hashfile',icon:'📄',name:'文件 SHA-256',desc:'通过本地服务批量校验文件哈希'},
+  {id:'unit',icon:'📐',name:'单位换算',desc:'长度 / 重量 / 温度 / 数据存储'},
+  {id:'md',icon:'📜',name:'Markdown 速览',desc:'轻量预览，不联网'}
+];
+function renderTools(){
+  $('#toolgrid').innerHTML=TOOLS.map(t=>`<button class="tool" data-tool="${t.id}"><span class="ti">${t.icon}</span><b>${t.name}</b><small>${t.desc}</small></button>`).join('');
+  document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>openTool(b.dataset.tool));
+}
+function openModal(title,html){
+  $('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#mask').classList.add('show');
+}
+function openTool(id){
+  const B=$('#modalBody');
+  if(id==='text') openModal('✍️ 文本处理',`
+    <textarea id="t_in" placeholder="粘贴文本…"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button data-t="upper">转大写</button><button data-t="lower">转小写</button><button data-t="dedup">行去重</button>
+      <button data-t="lines">加行号</button><button data-t="trim">去空行</button><button data-t="count">统计</button>
+      <button data-t="copy">复制结果</button>
+    </div><textarea id="t_out" placeholder="结果…" style="min-height:100px"></textarea>`);
+  if(id==='json') openModal('{} JSON 格式化',`
+    <textarea id="j_in" placeholder='粘贴 JSON，例如 {"a":1}'></textarea>
+    <div class="row" style="margin-top:10px"><button class="primary" data-j="pretty">美化</button><button data-j="min">压缩</button><button data-j="keys">列顶层字段</button><button data-j="copy">复制</button><span id="j_msg" class="small"></span></div>
+    <textarea id="j_out" style="min-height:100px"></textarea>`);
+  if(id==='codec') openModal('🔐 编码与哈希',`
+    <textarea id="c_in" placeholder="输入文本…"></textarea>
+    <div class="row" style="margin-top:10px"><button data-c="b64e">Base64 编码</button><button data-c="b64d">Base64 解码</button><button data-c="urle">URL 编码</button><button data-c="urld">URL 解码</button><button data-c="sha">SHA-256</button><button data-c="uuid">生成 UUID</button></div>
+    <textarea id="c_out" style="min-height:90px"></textarea>`);
+  if(id==='image') openModal('🖼️ 图片压缩缩放（本机处理，不上传）',`
+    <div class="row"><label>最大边 <input type="number" id="im_max" value="1600" style="width:90px"></label><label>质量 <input type="number" id="im_q" value="80" min="10" max="100" style="width:70px">%</label><button class="primary" id="im_pick">选择图片（可多选）</button></div>
+    <input type="file" id="im_file" accept="image/*" multiple class="hidden">
+    <div id="im_res" class="small muted">选择图片后显示压缩结果，点「下载」保存。</div>`);
+  if(id==='time') openModal('🕒 时间戳换算',`
+    <div class="row"><input type="text" id="ts_in" placeholder="输入 10 位秒或 13 位毫秒时间戳，留空则显示当前时间"><button class="primary" id="ts_go">换算</button></div>
+    <div id="ts_out" class="log"></div>`);
+  if(id==='color') openModal('🎨 颜色转换',`
+    <div class="row"><input type="text" id="col_in" value="#4f46e5" placeholder="#RRGGBB 或 rgb(...)"><button class="primary" id="col_go">转换</button><div id="col_sw" style="width:36px;height:36px;border-radius:8px;border:1px solid var(--line)"></div></div>
+    <div id="col_out" class="log"></div>`);
+  if(id==='regex') openModal('🔍 正则测试',`
+    <div class="row"><label>表达式 <input type="text" id="rx_pat" value="\\d{4}-\\d{2}-\\d{2}" style="flex:2"></label><label>标志 <input type="text" id="rx_flg" value="g" style="width:60px"></label></div>
+    <textarea id="rx_in" placeholder="待匹配文本…">2026-12-31 交付图纸，2027-01-13 中期自评。</textarea>
+    <div id="rx_out" class="log"></div>`);
+  if(id==='hashfile') openModal('📄 文件 SHA-256（本地服务校验）',`
+    <div class="small muted" style="margin-bottom:8px">输入本机文件的完整路径，每行一个；拖入文件也可自动填入路径。</div>
+    <textarea id="hf_in" placeholder="C:\\path\\to\\file.zip"></textarea>
+    <button class="primary" id="hf_go" style="margin-top:10px">计算哈希</button>
+    <div id="hf_out" class="log"></div>`);
+  if(id==='unit') openModal('📐 单位换算',`
+    <div class="row"><select id="u_kind"><option value="len">长度</option><option value="wt">重量</option><option value="temp">温度</option><option value="data">数据存储</option></select>
+    <input type="number" id="u_val" value="1" style="width:110px"><select id="u_from"></select><span>→</span><select id="u_to"></select><button class="primary" id="u_go">换算</button></div>
+    <div id="u_out" class="log"></div>`);
+  if(id==='md') openModal('📜 Markdown 速览',`
+    <textarea id="md_in" placeholder="# 标题&#10;- 列表&#10;**加粗** …"></textarea>
+    <div id="md_out" class="box" style="margin-top:10px;min-height:100px"></div>`);
+  bindTool(id);
+}
+function bindTool(id){
+  const q=s=>$('#'+s);
+  if(id==='text') document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+    let s=q('t_in').value,k=b.dataset.t,r=s;
+    if(k==='upper')r=s.toUpperCase();if(k==='lower')r=s.toLowerCase();
+    if(k==='dedup')r=[...new Set(s.split(/\r?\n/))].join('\n');
+    if(k==='lines')r=s.split(/\r?\n/).map((x,i)=>(i+1)+'. '+x).join('\n');
+    if(k==='trim')r=s.split(/\r?\n/).filter(x=>x.trim()).join('\n');
+    if(k==='count')r=`字符 ${s.length} / 不含空白 ${s.replace(/\s/g,'').length} / 行数 ${s.split(/\r?\n/).length} / 单词 ${(s.match(/\b\w+\b/g)||[]).length}`;
+    if(k==='copy')return copy(q('t_out').value);
+    q('t_out').value=r;
+  });
+  if(id==='json') document.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{
+    const s=q('j_in').value;if(b.dataset.j==='copy')return copy(q('j_out').value);
+    try{const o=JSON.parse(s),k=b.dataset.j;
+      q('j_out').value=k==='pretty'?JSON.stringify(o,null,2):k==='min'?JSON.stringify(o):Object.keys(o).join('\n');
+      q('j_msg').textContent='✔ 合法 JSON';q('j_msg').style.color='var(--ok)';
+    }catch(e){q('j_msg').textContent='✘ '+e.message;q('j_msg').style.color='var(--err)'}
+  });
+  if(id==='codec') document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{
+    const s=q('c_in').value,k=b.dataset.c;
+    try{
+      if(k==='b64e')q('c_out').value=btoa(unescape(encodeURIComponent(s)));
+      if(k==='b64d')q('c_out').value=decodeURIComponent(escape(atob(s)));
+      if(k==='urle')q('c_out').value=encodeURIComponent(s);
+      if(k==='urld')q('c_out').value=decodeURIComponent(s);
+      if(k==='sha')crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(h=>q('c_out').value=[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join(''));
+      if(k==='uuid')q('c_out').value=crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{let r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)});
+    }catch(e){q('c_out').value='错误：'+e.message}
+  });
+  if(id==='image'){
+    q('im_pick').onclick=()=>q('im_file').click();
+    q('im_file').onchange=e=>{
+      const out=q('im_res');out.innerHTML='处理中…';
+      const max=+q('im_max').value||1600,quality=(+q('im_q').value||80)/100;
+      [...e.target.files].forEach(f=>{
+        const img=new Image();img.onload=()=>{
+          let w=img.width,h=img.height,sc=Math.min(1,max/Math.max(w,h));w=Math.round(w*sc);h=Math.round(h*sc);
+          const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+          cv.getContext('2d').drawImage(img,0,0,w,h);
+          cv.toBlob(blob=>{
+            const url=URL.createObjectURL(blob),ext=(f.type==='image/png'?'png':'jpg');
+            const d=document.createElement('div');d.className='todo-item';
+            d.innerHTML=`<span>${esc(f.name)} → ${w}×${h}, ${(blob.size/1024).toFixed(1)} KB（原 ${(f.size/1024).toFixed(1)} KB）</span><a class="sm" download="${esc(f.name.replace(/\.[^.]+$/,'')+'_压缩.'+ext)}" href="${url}">下载</a>`;
+            if(out.textContent==='处理中…')out.innerHTML='';out.appendChild(d);
+          },f.type==='image/png'?'image/png':'image/jpeg',quality);
+        };img.src=URL.createObjectURL(f);
+      });
+    };
+  }
+  if(id==='time') q('ts_go').onclick=()=>{
+    const v=q('ts_in').value.trim(),n=v?Number(v):Date.now(),d=new Date(String(n).length<=10?n*1000:n);
+    q('ts_out').textContent = `输入：${v||'(当前时间)'}\n本地时间：${d.toLocaleString('zh-CN')}\nISO 8601：${d.toISOString()}\n秒时间戳：${Math.floor(d.getTime()/1000)}\n毫秒时间戳：${d.getTime()}`;
+  };
+  if(id==='color') q('col_go').onclick=()=>{
+    const s=q('col_in').value.trim();let r=79,g=70,b=229;
+    if(s.startsWith('#')){const h=s.slice(1);if(h.length===3){r=parseInt(h[0]+h[0],16);g=parseInt(h[1]+h[1],16);b=parseInt(h[2]+h[2],16)}else{r=parseInt(h.slice(0,2),16);g=parseInt(h.slice(2,4),16);b=parseInt(h.slice(4,6),16)}}
+    else{const m=s.match(/(\d+)\D+(\d+)\D+(\d+)/);if(m){r=+m[1];g=+m[2];b=+m[3]}}
+    const hex='#'+[r,g,b].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+    q('col_sw').style.background=hex;
+    q('col_out').textContent=`HEX: ${hex}\nRGB: rgb(${r}, ${g}, ${b})\nHSL: ${rgbToHsl(r,g,b)}`;
+  };
+  if(id==='regex'){
+    const run=()=>{
+      try{const re=new RegExp(q('rx_pat').value,q('rx_flg').value);let s=q('rx_in').value,res=[],m,guard=0;
+        while((m=re.exec(s))&&guard++<100){res.push(`#${res.length+1} [${m.index}] ${m[0]}`+(m.length>1?'  组: '+m.slice(1).join(' | '):''));if(!re.global)break}
+        q('rx_out').textContent=res.join('\n')||'无匹配';
+      }catch(e){q('rx_out').textContent='表达式错误：'+e.message}
+    };
+    ['rx_pat','rx_flg','rx_in'].forEach(k=>q(k).oninput=run);run();
+  }
+  if(id==='hashfile') q('hf_go').onclick=async()=>{
+    const files=q('hf_in').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    if(!files.length)return toast('请输入文件路径');
+    try{const r=await API('/api/tool/hash',{method:'POST',body:JSON.stringify({files})});
+      q('hf_out').textContent=(r.results||[]).map(x=>x.error?`${x.file} → ${x.error}`:`${x.sha256}  (${(x.size/1024).toFixed(1)} KB)  ${x.file}`).join('\n');
+    }catch(e){q('hf_out').textContent='本地服务未连接，无法读取本机文件哈希'}
+  };
+  if(id==='unit'){
+    const K={len:{m:1,km:1000,cm:0.01,mm:0.001,英寸:0.0254,英尺:0.3048},wt:{kg:1,g:0.001,斤:0.5,磅:0.453592},temp:{},data:{B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776}};
+    const fill=()=>{const u=Object.keys(K[q('u_kind').value]);q('u_from').innerHTML=u.map(x=>`<option>${x}</option>`).join('');q('u_to').innerHTML=u.map(x=>`<option>${x}</option>`).join('');q('u_to').selectedIndex=1};
+    q('u_kind').onchange=fill;fill();
+    q('u_go').onclick=()=>{
+      const k=q('u_kind').value,v=+q('u_val').value,f=q('u_from').value,t=q('u_to').value;let r;
+      if(k==='temp'){const c=f==='℃'?v:f==='℉'?(v-32)*5/9:v;r=t==='℃'?c:t==='℉'?c*9/5+32:c+273.15}
+      else r=v*K[k][f]/K[k][t];
+      q('u_out').textContent=`${v} ${f} = ${Number(r.toPrecision(10))} ${t}`;
+    };
+    if(q('u_kind').value==='temp'){q('u_from').innerHTML=['℃','℉','K'].map(x=>`<option>${x}</option>`).join('');q('u_to').innerHTML=['℃','℉','K'].map(x=>`<option>${x}</option>`).join('');q('u_to').selectedIndex=1}
+  }
+  if(id==='md') q('md_in').oninput=()=>{
+    q('md_out').innerHTML=q('md_in').value.split(/\r?\n/).map(l=>{
+      let s=esc(l).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>');
+      if(/^### /.test(l))return '<h4>'+s.slice(4)+'</h4>';
+      if(/^## /.test(l))return '<h3>'+s.slice(3)+'</h3>';
+      if(/^# /.test(l))return '<h2>'+s.slice(2)+'</h2>';
+      if(/^[-*] /.test(l))return '<div>• '+s.slice(2)+'</div>';
+      return '<div>'+s+'</div>';
+    }).join('');
+  };
+}
+function rgbToHsl(r,g,b){r/=255;g/=255;b/=255;let mx=Math.max(r,g,b),mn=Math.min(r,g,b),h=0,s=0,l=(mx+mn)/2;
+  if(mx!==mn){let d=mx-mn;s=l>0.5?d/(2-mx-mn):d/(mx+mn);switch(mx){case r:h=(g-b)/d+(g<b?6:0);break;case g:h=(b-r)/d+2;break;default:h=(r-g)/d+4}h*=60}
+  return `hsl(${Math.round(h)}, ${Math.round(s*100)}%, ${Math.round(l*100)}%)`;}
+
+// ---------- 妙招 / 技能 ----------
+function renderSkills(){
+  const kw=($('#skillSearch').value||'').toLowerCase();
+  const list=SKILLS.filter(s=>!kw||(s.name+s.cat+(s.prompt||'')).toLowerCase().includes(kw));
+  $('#skillCount').textContent=list.length+' 条';
+  $('#skillList').innerHTML=list.map(s=>`<div class="skill">
+    <div style="font-weight:600">${esc(s.icon||'⚡')} ${esc(s.name)}</div>
+    <div class="tags"><span class="tag">${esc(s.cat||'通用')}</span>${(s.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+    <pre>${esc(s.prompt||'')}</pre>
+    <div class="row" style="margin:0"><button class="sm primary" data-cp="${esc(s.prompt||'')}">复制提示词</button></div>
+  </div>`).join('')||'<div class="muted">没有匹配的妙招</div>';
+  document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>copy(b.dataset.cp));
+}
+
+// ---------- 更新中心 ----------
+async function refreshStatus(){
+  try{
+    const s=await API('/api/status');STATUS=s;
+    const v=(s.manifest&&s.manifest.version)||'1.0.0';
+    $('#verFoot').textContent='v'+v+' · 本地服务在线';
+    $('#svcState').textContent='● 本地服务在线（127.0.0.1:8397）';
+    const chip=$('#updateChip');
+    if(s.hasUpdate){chip.className='chip upd';chip.textContent='⬆ 有新版本 '+s.remoteVersion;chip.onclick=()=>showView('update');}
+    else if(s.state==='unconfigured'){chip.className='chip';chip.textContent='待配置 GitHub 产品库';chip.onclick=()=>showView('update');}
+    else if(s.state==='error'){chip.className='chip upd';chip.textContent='⚠ 更新检查失败';chip.onclick=()=>showView('update');}
+    else{chip.className='chip ok';chip.textContent='v'+v+' · 已是最新';chip.onclick=()=>showView('update');}
+    const cfg=s.config||{};
+    $('#updKv').innerHTML=[
+      ['当前版本','v'+v],['仓库',cfg.repo||'未配置'],['分支',cfg.branch||'main'],
+      ['检查间隔',(cfg.checkIntervalHours||6)+' 小时'],['自动检查',cfg.autoCheck?'开启':'关闭'],
+      ['自动安装',cfg.autoInstall?'开启（谨慎）':'关闭'],['最近检查',s.checkedAt||'尚未检查'],
+      ['远端版本',s.remoteVersion||'—'],['状态',s.message||s.state||'—']
+    ].map(([k,val])=>`<div class="k">${esc(k)}</div><div>${esc(val)}</div>`).join('');
+    $('#updNotes').textContent=(s.releaseNotes?s.releaseNotes+'\n\n——————\n':'')+
+      (s.checkError?'错误：'+s.checkError+'\n\n':'')+
+      (s.updatedAt?'最近更新：'+s.updatedAt+' → v'+s.localVersion+'\n备份：'+(s.backupDir||'—')+'\n':'')+
+      (s.state==='idle'?'尚未执行更新检查，点「立即检查更新」试试。':'');
+    if(!$('#cfgRepo').value){$('#cfgRepo').value=cfg.repo||'';$('#cfgBranch').value=cfg.branch||'main';$('#cfgInterval').value=cfg.checkIntervalHours||6;$('#cfgAutoCheck').checked=!!cfg.autoCheck;$('#cfgAutoInstall').checked=!!cfg.autoInstall;$('#cfgFeedbackEmail').value=cfg.feedbackEmail||FEEDBACK_EMAIL;}
+    $('#fbTarget').textContent='收件人：'+(cfg.feedbackEmail||FEEDBACK_EMAIL);
+    if(s.restartNeeded)toast('更新已安装，点「更新中心 → 刷新状态」确认');
+  }catch(e){
+    $('#verFoot').textContent='离线模式（本地服务未连接）';
+    $('#svcState').textContent='○ 本地服务未连接';
+    $('#updateChip').className='chip';$('#updateChip').textContent='离线模式';
+    $('#fbTarget').textContent='收件人：'+FEEDBACK_EMAIL+'（离线模式）';
+  }
+}
+
+// ---------- 意见反馈 ----------
+const FEEDBACK_EMAIL='1304110390@qq.com';
+function feedbackEmail(){return (STATUS.config&&STATUS.config.feedbackEmail)||FEEDBACK_EMAIL}
+async function loadFeedbackCount(){
+  try{const r=await API('/api/feedback');$('#fbKv').innerHTML=
+    [['反馈邮箱',feedbackEmail()],['当前版本','v'+((STATUS.manifest&&STATUS.manifest.version)||'1.1.0')],['本机留档',(r.count||0)+' 条'],['发送方式','本机默认邮件客户端 / QQ 邮箱网页版']]
+    .map(([k,v])=>`<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('');}catch(e){}
+}
+async function buildFeedbackMail(){
+  const content=$('#fbContent').value.trim();
+  if(!content){toast('请先填写反馈内容');return null;}
+  const type=$('#fbType').value;
+  const contact=$('#fbContact').value.trim();
+  const v=(STATUS.manifest&&STATUS.manifest.version)||'1.1.0';
+  const lines=['【首页工作台 · 用户反馈】','','【反馈类型】'+type,'【反馈内容】',content];
+  if(contact)lines.push('','【联系方式】'+contact);
+  if($('#fbDiag').checked){
+    lines.push('','【环境信息】','版本：v'+v,'时间：'+new Date().toLocaleString('zh-CN'),'系统：'+navigator.userAgent);
+    try{
+      const d=await API('/api/diag');
+      if(d&&d.logTail)lines.push('最近运行日志：','```','…'+d.logTail,'```');
+    }catch(e){}
+  }
+  return {subject:'【首页工作台反馈】'+type+' · v'+v,body:lines.join('\n'),type,content,contact};
+}
+async function archiveFeedback(m){
+  try{await API('/api/feedback',{method:'POST',body:JSON.stringify({type:m.type,content:m.content,contact:m.contact})});loadFeedbackCount();}catch(e){}
+}
+async function sendFeedback(channel){
+  const m=await buildFeedbackMail();if(!m)return;
+  const email=feedbackEmail();
+  await archiveFeedback(m);
+  if(channel==='copy'){copy('收件人：'+email+'\n主题：'+m.subject+'\n\n'+m.body);return;}
+  const url=channel==='qq'
+    ? 'https://mail.qq.com/cgi-bin/qm_compose?qqmail=compose&to='+encodeURIComponent(email)+'&subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body)
+    : 'mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body);
+  if(channel==='mail'&&url.length>1800)toast('内容较长，部分邮件客户端可能截断，建议精简或复制后发送');
+  if(channel==='qq')window.open(url,'_blank');else location.href=url;
+  toast('已打开发送窗口，请确认后点「发送」');
+}
+
+// ---------- 导航与入口 ----------
+const TITLES={home:'第一屏',tools:'小工具箱',project:'项目入口',skills:'妙招 / 技能',update:'更新中心',feedback:'意见反馈',settings:'设置与数据'};
+function showView(v){
+  document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+v));
+  $('#viewTitle').textContent=TITLES[v]||'首页';
+  if(v==='feedback')loadFeedbackCount();
+}
+function openTarget(url){
+  if(!url)return toast('未配置入口');
+  if(url==='__workbench__')url=(DATA.paths&&DATA.paths.workbench)||'';
+  if(/^https?:\/\//i.test(url))window.open(url,'_blank');
+  else if(/^file:\/\//i.test(url))window.open(url,'_blank');
+  else window.open('file:///' + url.replace(/\\/g,'/'),'_blank');
+}
+async function refreshWorkbench(){
+  try{
+    const r=await API('/api/workbench');
+    if(r.online){$('#wbStatus').textContent='● 同步服务在线';$('#wbStatus').className='chip ok';
+      $('#wbSummary').textContent='项目工作台同步服务（127.0.0.1:8398）正在运行，可直接打开查看任务、看板、甘特与输入接口。';
+    }else{$('#wbStatus').textContent='○ 未启动';$('#wbSummary').textContent='项目工作台同步服务未在线，仍可直接打开本地 HTML 页面使用。';}
+  }catch(e){$('#wbStatus').textContent='○ 离线';}
+}
+
+// ---------- 输入框 ----------
+function runOmni(){
+  const v=$('#omni').value.trim();if(!v)return;
+  if(v.startsWith('/')){
+    showView('skills');$('#skillSearch').value=v.slice(1).trim();renderSkills();return;
+  }
+  if(/^(反馈|意见反馈|提个意见|提意见|问题反馈|报错|bug)/i.test(v)){showView('feedback');return}
+  if(/^https?:\/\//i.test(v))return window.open(v,'_blank');
+  if(/^[\w-]+\.(com|cn|org|net|ai|io|gov|edu)(\/.*)?$/i.test(v))return window.open('https://'+v,'_blank');
+  if(/^(打开|进入|跳转到?)\s*项目/.test(v))return openTarget('__workbench__');
+  if(/^(做一个|加一个|新建|创建)/.test(v)){$('#genInput').value=v;generateCard(v);return}
+  if(/JSON|json/.test(v)){showView('tools');openTool('json');$('#j_in').value=v.replace(/^(JSON|json)\s*(格式化)?\s*/,'');return}
+  if(/图片压缩|压缩图片/.test(v)){showView('tools');openTool('image');return}
+  if(/哈希|sha256|SHA-256/i.test(v)){showView('tools');openTool('codec');$('#c_in').value=v;return}
+  const hit=SKILLS.find(s=>v.includes(s.name)||(s.triggers||[]).some(t=>t&&v.includes(t)));
+  if(hit){showView('skills');$('#skillSearch').value=hit.name;renderSkills();toast('已定位妙招：'+hit.name);return}
+  // 其余：加到速记 + 搜索建议
+  addTodo(v);
+  window.open('https://www.bing.com/search?q='+encodeURIComponent(v),'_blank');
+}
+
+// ---------- 启动 ----------
+async function init(){
+  try{
+    const d=await API('/api/data');if(d&&!d.error)DATA=Object.assign({},JSON.parse(JSON.stringify(DEFAULT_DATA)),d);
+  }catch(e){try{const l=localStorage.getItem('homedesk_data');if(l)DATA=Object.assign({},DEFAULT_DATA,JSON.parse(l))}catch(_){}}
+  if(DATA.settings&&DATA.settings.theme==='dark')document.body.classList.add('dark');
+  document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>showView(b.dataset.view));
+  $('#omniGo').onclick=runOmni;$('#omni').onkeydown=e=>{if(e.key==='Enter')runOmni()};
+  document.querySelectorAll('[data-sug]').forEach(b=>b.onclick=()=>{$('#omni').value=b.dataset.sug;runOmni()});
+  $('#genBtn').onclick=()=>{generateCard($('#genInput').value);$('#genInput').value=''};
+  $('#genInput').onkeydown=e=>{if(e.key==='Enter')$('#genBtn').click()};
+  $('#todoAdd').onclick=()=>{addTodo($('#todoIn').value);$('#todoIn').value=''};
+  $('#todoIn').onkeydown=e=>{if(e.key==='Enter')$('#todoAdd').click()};
+  $('#noteIn').value=DATA.notes||'';$('#noteIn').oninput=()=>{DATA.notes=$('#noteIn').value;save()};
+  $('#skillSearch').oninput=renderSkills;
+  $('#modalClose').onclick=()=>$('#mask').classList.remove('show');
+  $('#mask').onclick=e=>{if(e.target===$('#mask'))$('#mask').classList.remove('show')};
+  $('#themeBtn').onclick=()=>{document.body.classList.toggle('dark');DATA.settings.theme=document.body.classList.contains('dark')?'dark':'light';save()};
+  $('#openWorkbench').onclick=()=>openTarget('__workbench__');
+  $('#openSwitchboard').onclick=()=>openTarget((DATA.paths&&DATA.paths.switchboard)||'');
+  $('#openKnowledge').onclick=()=>openTarget((DATA.paths&&DATA.paths.knowledge)||'');
+  $('#btnCheck').onclick=async()=>{toast('正在检查 GitHub…');await API('/api/check',{method:'POST',body:'{}'});refreshStatus()};
+  $('#btnUpdate').onclick=async()=>{toast('正在安装更新，请勿关闭…');await API('/api/update',{method:'POST',body:'{}'});refreshStatus()};
+  $('#btnRefresh').onclick=refreshStatus;
+  $('#topFeedback').onclick=()=>showView('feedback');
+  $('#fbMail').onclick=()=>sendFeedback('mail');
+  $('#fbQqMail').onclick=()=>sendFeedback('qq');
+  $('#fbCopy').onclick=()=>sendFeedback('copy');
+  $('#saveCfg').onclick=async()=>{const r=await API('/api/config',{method:'POST',body:JSON.stringify({
+    repo:$('#cfgRepo').value.trim(),branch:$('#cfgBranch').value.trim(),checkIntervalHours:+$('#cfgInterval').value||6,
+    autoCheck:$('#cfgAutoCheck').checked,autoInstall:$('#cfgAutoInstall').checked,
+    feedbackEmail:$('#cfgFeedbackEmail').value.trim()||FEEDBACK_EMAIL})});
+    toast(r.ok?'配置已保存':'保存失败');refreshStatus();loadFeedbackCount()};
+  $('#exportData').onclick=()=>{const b=new Blob([JSON.stringify(DATA,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='首页工作台_数据备份.json';a.click()};
+  $('#importData').onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=()=>{const r=new FileReader();r.onload=()=>{try{DATA=JSON.parse(r.result);save();location.reload()}catch(e){toast('文件格式错误')}};r.readAsText(f.target.files[0])};f.click()};
+  $('#resetCards').onclick=()=>{DATA.cards=JSON.parse(JSON.stringify(BUILTIN_CARDS));save();renderCards();toast('已恢复默认卡片')};
+  $('#savePaths').onclick=()=>{DATA.paths={workbench:$('#pathWorkbench').value.trim(),switchboard:$('#pathSwitchboard').value.trim(),knowledge:$('#pathKnowledge').value.trim()};save();toast('入口已保存')};
+  $('#pathWorkbench').value=(DATA.paths&&DATA.paths.workbench)||'';
+  $('#pathSwitchboard').value=(DATA.paths&&DATA.paths.switchboard)||'';
+  $('#pathKnowledge').value=(DATA.paths&&DATA.paths.knowledge)||'';
+  try{const r=await API('/06 妙招库.json');if(Array.isArray(r))SKILLS=r;}catch(e){}
+  renderCards();renderTools();renderSkills();refreshStatus();refreshWorkbench();loadFeedbackCount();
+  setInterval(refreshStatus,30000);
+}
+init();
+</script>
+</body>
+</html>
