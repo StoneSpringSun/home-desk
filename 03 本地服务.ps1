@@ -1,9 +1,10 @@
 ﻿# -*- coding: utf-8 -*-
 <#
-首页工作台 HomeDesk · 本地服务与 GitHub 更新守护
-- 仅监听 127.0.0.1，零第三方依赖（Windows 自带 PowerShell 5.1）
-- 定时检查 GitHub 产品库，支持一键检查 / 一键更新 / 安全备份
-- 用户数据、配置、状态、日志、备份永不被更新覆盖
+首页工作台 HomeDesk v2.0 · 本地服务 / 更新守护 / 本地文件夹桥接
+- 仅监听 127.0.0.1:8397，零第三方依赖（Windows 自带 PowerShell 5.1）
+- 定时检查 GitHub 产品库，支持一键检查 / 一键更新 / 安全备份 / 自动重启
+- 本地文件夹扫描、浏览、只读预览、打开资源管理器（只在本机进行，不上传）
+- 用户数据、配置、状态、日志、反馈、备份永不被更新覆盖
 #>
 param(
     [int]$Port = 8397,
@@ -14,14 +15,16 @@ $ErrorActionPreference = 'Stop'
 [System.Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
-$Root   = Split-Path -Parent $MyInvocation.MyCommand.Path
-$CfgFile    = Join-Path $Root '02 更新配置.json'
-$VerFile    = Join-Path $Root '04 版本清单.json'
-$StatusFile = Join-Path $Root '更新状态.json'
-$DataFile   = Join-Path $Root '本地数据.json'
-$LogFile    = Join-Path $Root '运行日志.md'
+$Root         = Split-Path -Parent $MyInvocation.MyCommand.Path
+$CfgFile      = Join-Path $Root '02 更新配置.json'
+$VerFile      = Join-Path $Root '04 版本清单.json'
+$StatusFile   = Join-Path $Root '更新状态.json'
+$DataFile     = Join-Path $Root '本地数据.json'
+$LogFile      = Join-Path $Root '运行日志.md'
 $FeedbackFile = Join-Path $Root '反馈记录.md'
-$StopFile   = Join-Path $Root '.stop'
+$StopFile     = Join-Path $Root '.stop'
+
+$script:RestartRequested = $false
 
 function Read-Json($path, $default) {
     try {
@@ -38,9 +41,15 @@ function Write-Json($path, $obj) {
 }
 function Log-Line($msg) {
     $line = ('- ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $msg)
-    try { [IO.File]::AppendAllText($LogFile, $line + "`r`n", (New-Object Text.UTF8Encoding($false))) } catch {}
+    try {
+        if ((Test-Path -LiteralPath $LogFile) -and ((Get-Item -LiteralPath $LogFile).Length -gt 400000)) {
+            $tail = @(Get-Content -LiteralPath $LogFile -Tail 300 -Encoding UTF8)
+            [IO.File]::WriteAllText($LogFile, ($tail -join "`r`n") + "`r`n", (New-Object Text.UTF8Encoding($false)))
+        }
+        [IO.File]::AppendAllText($LogFile, $line + "`r`n", (New-Object Text.UTF8Encoding($false)))
+    } catch {}
 }
-function Get-Config { return Read-Json $CfgFile (Read-Json (Join-Path $Root '02 更新配置.json') $null) }
+function Get-Config { return Read-Json $CfgFile $null }
 function Get-Version { return Read-Json $VerFile @{ version = '0.0.0'; releasedAt = ''; notes = ''; files = @{} } }
 function Get-Status {
     $d = Read-Json $StatusFile $null
@@ -60,7 +69,6 @@ function Save-Status($s) {
     Write-Json $StatusFile $s
 }
 function Compare-SemVer($a, $b) {
-    # 1 = a > b, 0 = equal, -1 = a < b
     $pa = ([string]$a).TrimStart('v','V') -split '[.\-]'
     $pb = ([string]$b).TrimStart('v','V') -split '[.\-]'
     $n = [Math]::Max($pa.Count, $pb.Count)
@@ -75,10 +83,10 @@ function Compare-SemVer($a, $b) {
 }
 function Get-GithubHeaders($cfg) {
     $h = @{
-        'User-Agent' = 'HomeDesk-Updater/1.0'
+        'User-Agent' = 'HomeDesk-Updater/2.0'
         'Accept'     = 'application/vnd.github+json'
     }
-    $envName = $cfg.tokenEnv
+    $envName = [string]$cfg.tokenEnv
     if ($envName) {
         $t = [Environment]::GetEnvironmentVariable($envName)
         if ($t) { $h['Authorization'] = 'Bearer ' + $t }
@@ -86,17 +94,23 @@ function Get-GithubHeaders($cfg) {
     return $h
 }
 function Get-GithubJson($url, $hdr) {
-    return Invoke-RestMethod -Uri $url -Headers $hdr -TimeoutSec 8
-}
-function Safe-Name($s) {
-    return [regex]::Replace([string]$s, '[\\/:*?"<>|]', '_')
+    return Invoke-RestMethod -Uri $url -Headers $hdr -TimeoutSec 10
 }
 function Get-Whitelist($cfg) {
-    $wl = @('01 首页.html', '04 版本清单.json', '05 使用说明.md', '06 妙招库.json')
-    if ($cfg.whitelist) { $wl = @($cfg.whitelist) }
-    $protected = @('本地数据.json', '02 更新配置.json', '更新状态.json', '运行日志.md', '反馈记录.md', '.stop')
-    if ($cfg.protected) { $protected += @($cfg.protected) }
-    return @($wl | Where-Object { $_ -and ($protected -notcontains $_) -and ($_ -notmatch '\.\.') -and ($_ -notmatch '[\\/]') })
+    $defaults = @('00 启动首页.vbs', '01 首页.html', '03 本地服务.ps1', '04 版本清单.json', '05 使用说明.md', '06 妙招库.json')
+    $wl = @($defaults)
+    if ($cfg -and $cfg.whitelist) { $wl = @($wl + @($cfg.whitelist)) }
+    $protected = @('本地数据.json', '02 更新配置.json', '更新状态.json', '运行日志.md', '反馈记录.md', '.stop', '_备份')
+    if ($cfg -and $cfg.protected) { $protected += @($cfg.protected) }
+    $out = @()
+    foreach ($f in ($wl | Select-Object -Unique)) {
+        if (-not $f) { continue }
+        if ($protected -contains $f) { continue }
+        if ($f -match '\.\.') { continue }
+        if ($f -match '[\\/]') { continue }
+        $out += $f
+    }
+    return $out
 }
 
 function Check-Update {
@@ -106,8 +120,10 @@ function Check-Update {
     $st.checkError = ''
     Save-Status $st
     try {
+        if (-not $cfg) { throw '未找到 02 更新配置.json' }
         $repo = [string]$cfg.repo
         $api  = ([string]$cfg.apiBase).TrimEnd('/')
+        if (-not $api) { $api = 'https://api.github.com' }
         if (-not $repo -or $repo -notmatch '^[^/\s]+/[^/\s]+$') {
             throw '仓库名格式应为 owner/repo，请在「02 更新配置.json」中设置'
         }
@@ -152,7 +168,7 @@ function Check-Update {
                     $source = 'manifest'
                 }
             } catch {
-                if ($_.Exception.Message -match '404') { $notFound = $true }
+                if ($_.Exception.Message -match '404|Not Found') { $notFound = $true }
                 else { throw }
             }
         }
@@ -213,11 +229,10 @@ function Apply-Update {
         $st.state = 'downloading'; $st.message = '正在下载更新包…'; Save-Status $st
         New-Item -ItemType Directory -Path $tmp -Force | Out-Null
         $hdr = Get-GithubHeaders $cfg
-        Invoke-WebRequest -Uri $st.downloadUrl -Headers $hdr -OutFile $zip -TimeoutSec 60 -UseBasicParsing
+        Invoke-WebRequest -Uri $st.downloadUrl -Headers $hdr -OutFile $zip -TimeoutSec 90 -UseBasicParsing
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
 
-        # 定位版本清单位于哪一层
         $manifestPath = [string]$cfg.manifestPath
         if (-not $manifestPath) { $manifestPath = '04 版本清单.json' }
         $found = Get-ChildItem -LiteralPath $tmp -Recurse -Filter ([IO.Path]::GetFileName($manifestPath)) -File | Select-Object -First 1
@@ -233,7 +248,6 @@ function Apply-Update {
         $backupDir = Join-Path $Root ('_备份\更新前_' + (Get-Date -Format 'yyyyMMdd_HHmmss'))
         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 
-        # 校验远程清单里的文件哈希（如有）
         if ($remoteManifest.files -and $remoteManifest.files.PSObject.Properties.Count -gt 0) {
             foreach ($prop in $remoteManifest.files.PSObject.Properties) {
                 $fn = $prop.Name
@@ -246,7 +260,6 @@ function Apply-Update {
             }
         }
 
-        # 先备份，再逐个替换白名单文件
         $copied = @()
         foreach ($fn in $wl) {
             $src = Join-Path $srcDir $fn
@@ -258,6 +271,7 @@ function Apply-Update {
         }
         if ($copied.Count -eq 0) { throw '更新包中没有匹配白名单的文件，未做任何修改' }
 
+        $needRestart = $copied -contains '03 本地服务.ps1'
         Set-Prop $st 'state'         'updated'
         Set-Prop $st 'hasUpdate'     $false
         Set-Prop $st 'remoteVersion' ([string]$remoteManifest.version)
@@ -265,7 +279,7 @@ function Apply-Update {
         Set-Prop $st 'updatedAt'     (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
         Set-Prop $st 'backupDir'     $backupDir
         Set-Prop $st 'updatedFiles'  $copied
-        Set-Prop $st 'restartNeeded' $true
+        Set-Prop $st 'restartNeeded' $needRestart
         Set-Prop $st 'message'       "已更新到 $($remoteManifest.version)，替换 $($copied.Count) 个文件，原文件备份在 _备份"
         Save-Status $st
         Log-Line $st.message
@@ -284,7 +298,7 @@ function Apply-Update {
 
 function Write-Http($client, $code, $body, $ctype) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($body)
-    $hdr = "HTTP/1.1 $code`r`nContent-Type: $ctype; charset=utf-8`r`nContent-Length: $($bytes.Length)`r`nCache-Control: no-store`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nConnection: close`r`n`r`n"
+    $hdr = "HTTP/1.1 $code`r`nContent-Type: $ctype; charset=utf-8`r`nContent-Length: $($bytes.Length)`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nAccess-Control-Allow-Origin: http://127.0.0.1:$Port`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nConnection: close`r`n`r`n"
     $hb = [Text.Encoding]::ASCII.GetBytes($hdr)
     $s = $client.GetStream()
     $s.Write($hb, 0, $hb.Length)
@@ -292,46 +306,236 @@ function Write-Http($client, $code, $body, $ctype) {
     $s.Flush()
     $client.Close()
 }
+function Write-Empty($client, $code) {
+    $hdr = "HTTP/1.1 $code`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
+    $hb = [Text.Encoding]::ASCII.GetBytes($hdr)
+    $s = $client.GetStream()
+    $s.Write($hb, 0, $hb.Length)
+    $s.Flush()
+    $client.Close()
+}
 function Respond-Json($client, $code, $obj) {
     Write-Http $client $code ($obj | ConvertTo-Json -Depth 12 -Compress) 'application/json'
 }
-function Serve-Static($client, $name) {
-    $safe = [IO.Path]::GetFileName($name)
-    $allowed = @('01 首页.html', '06 妙招库.json', '04 版本清单.json', '02 更新配置.json')
-    if ($allowed -notcontains $safe) { Respond-Json $client 403 @{ ok = $false; error = 'forbidden' }; return }
-    $p = Join-Path $Root $safe
-    if (-not (Test-Path -LiteralPath $p)) { Respond-Json $client 404 @{ ok = $false; error = 'not found' }; return }
-    $txt = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
-    $ct = if ($safe -match '\.html$') { 'text/html' } else { 'application/json' }
-    Write-Http $client 200 $txt $ct
+function Serve-File($client, $file) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Respond-Json $client 404 @{ ok = $false; error = 'not found' }; return }
+    $bytes = [IO.File]::ReadAllBytes($file)
+    $name = [IO.Path]::GetFileName($file)
+    $ct = 'application/octet-stream'
+    if ($name -match '\.html?$') { $ct = 'text/html' }
+    elseif ($name -match '\.json$') { $ct = 'application/json' }
+    elseif ($name -match '\.md$') { $ct = 'text/markdown' }
+    elseif ($name -match '\.(png|jpg|jpeg|gif|webp|ico|svg)$') { $ct = 'image/' + ($matches[1] -replace 'jpg','jpeg') }
+    $hdr = "HTTP/1.1 200 OK`r`nContent-Type: $ct; charset=utf-8`r`nContent-Length: $($bytes.Length)`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nConnection: close`r`n`r`n"
+    $hb = [Text.Encoding]::ASCII.GetBytes($hdr)
+    $s = $client.GetStream()
+    $s.Write($hb, 0, $hb.Length)
+    $s.Write($bytes, 0, $bytes.Length)
+    $s.Flush()
+    $client.Close()
 }
-function Handle-Request($method, $path, $bodyText) {
+function QParam($query, $name) {
+    if (-not $query) { return $null }
+    foreach ($kv in ($query -split '&')) {
+        $p = $kv -split '=', 2
+        if ($p[0] -eq $name) {
+            if ($p.Count -gt 1) { return [uri]::UnescapeDataString($p[1].Replace('+',' ')) }
+            return ''
+        }
+    }
+    return $null
+}
+function Clean-Path($p) {
+    if ($null -eq $p) { return '' }
+    return ([string]$p).Trim().Trim('"')
+}
+
+function Scan-Folder($rootPath) {
+    $rootPath = Clean-Path $rootPath
+    $res = @{
+        ok = $false; exists = $false; path = $rootPath; name = ''; files = 0; folders = 0;
+        size = [int64]0; byExt = @(); recent = @(); truncated = $false; scannedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); error = ''
+    }
+    if (-not $rootPath) { $res.error = '路径为空'; return $res }
+    if (-not (Test-Path -LiteralPath $rootPath -PathType Container)) { $res.error = '文件夹不存在'; return $res }
+    try {
+        $rootFull = (Get-Item -LiteralPath $rootPath).FullName
+        $res.path = $rootFull
+        $res.name = [IO.Path]::GetFileName($rootFull.TrimEnd('\'))
+        $res.exists = $true
+    } catch { $res.error = $_.Exception.Message; return $res }
+
+    $skip = @('.git', 'node_modules', '__pycache__', '.obsidian', '.workbuddy', '.idea', '.vs', '.next', 'venv', '.venv', 'dist', 'build')
+    $stack = New-Object System.Collections.Stack
+    $stack.Push(@($rootFull, 0))
+    $all = New-Object System.Collections.ArrayList
+    $extMap = @{}
+    $extCnt = @{}
+    $folderCount = 0
+    $limit = 5000
+    while ($stack.Count -gt 0) {
+        $item = $stack.Pop()
+        $dir = [string]$item[0]; $depth = [int]$item[1]
+        try {
+            $di = New-Object IO.DirectoryInfo($dir)
+            foreach ($fi in $di.EnumerateFileSystemInfos()) {
+                try {
+                    if (($fi.Attributes -band [IO.FileAttributes]::Directory) -ne 0) {
+                        $nm = $fi.Name.ToLower()
+                        if ($skip -contains $nm) { continue }
+                        $folderCount++
+                        if ($depth -lt 7) { $stack.Push(@($fi.FullName, ($depth + 1))) }
+                    } else {
+                        $sz = [int64]$fi.Length
+                        $ext = $fi.Extension.ToLower()
+                        if (-not $ext) { $ext = '(其他)' }
+                        if ($extMap.ContainsKey($ext)) {
+                            $extMap[$ext] = [int64]$extMap[$ext] + $sz
+                            $extCnt[$ext] = [int]$extCnt[$ext] + 1
+                        } else {
+                            $extMap[$ext] = $sz
+                            $extCnt[$ext] = 1
+                        }
+                        $rel = $fi.FullName
+                        if ($rel.Length -gt $rootFull.Length) { $rel = $rel.Substring($rootFull.Length).TrimStart('\') }
+                        [void]$all.Add([pscustomobject]@{
+                            name = $fi.Name; path = $fi.FullName; rel = $rel; size = $sz;
+                            mtime = $fi.LastWriteTime.ToString('yyyy-MM-dd HH:mm');
+                            ext = $ext; ticks = $fi.LastWriteTime.Ticks
+                        })
+                        if ($all.Count -ge $limit) { $res.truncated = $true; break }
+                    }
+                } catch {}
+            }
+        } catch {}
+        if ($all.Count -ge $limit) { break }
+    }
+    $total = [int64]0
+    foreach ($v in $extMap.Values) { $total += [int64]$v }
+    $res.files = $all.Count
+    $res.folders = $folderCount
+    $res.size = $total
+    $byExt = @()
+    foreach ($k in ($extMap.Keys | Sort-Object { [int64]$extMap[$_] } -Descending | Select-Object -First 6)) {
+        $byExt += @{ ext = [string]$k; size = [int64]$extMap[$k]; count = [int]$extCnt[$k] }
+    }
+    $res.byExt = $byExt
+    $recent = @()
+    foreach ($x in ($all | Sort-Object ticks -Descending | Select-Object -First 8)) {
+        $recent += @{ name = $x.name; path = $x.path; rel = $x.rel; size = [int64]$x.size; mtime = $x.mtime; ext = $x.ext }
+    }
+    $res.recent = $recent
+    $res.ok = $true
+    return $res
+}
+
+function List-Folder($path) {
+    $path = Clean-Path $path
+    $res = @{ ok = $false; path = $path; parent = ''; entries = @(); error = ''; truncated = $false }
+    if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Container)) { $res.error = '文件夹不存在'; return $res }
+    try {
+        $full = (Get-Item -LiteralPath $path).FullName
+        $res.path = $full
+        $parent = Split-Path -Parent $full
+        if ($parent) { $res.parent = $parent }
+        $items = @()
+        $di = New-Object IO.DirectoryInfo($full)
+        foreach ($fi in $di.EnumerateFileSystemInfos()) {
+            try {
+                $isDir = (($fi.Attributes -band [IO.FileAttributes]::Directory) -ne 0)
+                $size = 0
+                if (-not $isDir) { $size = [int64]$fi.Length }
+                $items += [pscustomobject]@{
+                    name = $fi.Name; path = $fi.FullName; isDir = $isDir; size = $size;
+                    mtime = $fi.LastWriteTime.ToString('yyyy-MM-dd HH:mm');
+                    ext = $(if ($isDir) { '' } else { $fi.Extension.ToLower() })
+                }
+            } catch {}
+            if ($items.Count -ge 500) { $res.truncated = $true; break }
+        }
+        $sorted = @($items | Sort-Object @{ Expression = { if ($_.isDir) { 0 } else { 1 } } }, @{ Expression = { $_.name.ToLower() } })
+        $entries = @()
+        foreach ($it in $sorted) {
+            $entries += @{ name = $it.name; path = $it.path; isDir = [bool]$it.isDir; size = [int64]$it.size; mtime = $it.mtime; ext = $it.ext }
+        }
+        $res.entries = $entries
+        $res.ok = $true
+        return $res
+    } catch { $res.error = $_.Exception.Message; return $res }
+}
+
+function Read-TextFile($path) {
+    $path = Clean-Path $path
+    $res = @{ ok = $false; path = $path; name = ''; ext = ''; size = 0; mtime = ''; isText = $false; isImage = $false; content = ''; dataUrl = ''; truncated = $false; error = '' }
+    if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { $res.error = '文件不存在'; return $res }
+    try {
+        $fi = Get-Item -LiteralPath $path
+        $res.path = $fi.FullName; $res.name = $fi.Name; $res.ext = $fi.Extension.ToLower()
+        $res.size = [int64]$fi.Length; $res.mtime = $fi.LastWriteTime.ToString('yyyy-MM-dd HH:mm')
+        $textExt = @('.md', '.markdown', '.txt', '.json', '.js', '.mjs', '.ts', '.jsx', '.tsx', '.html', '.htm', '.css', '.scss', '.py', '.ps1', '.vbs', '.bat', '.cmd', '.sh', '.yml', '.yaml', '.xml', '.csv', '.tsv', '.log', '.ini', '.cfg', '.conf', '.toml', '.java', '.c', '.cpp', '.h', '.hpp', '.go', '.rs', '.sql', '.vue', '.svelte')
+        $imgExt = @('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svg')
+        $nmLow = $fi.Name.ToLower()
+        if (($textExt -contains $res.ext) -or $nmLow -eq '.gitignore' -or $nmLow -eq 'readme' -or $nmLow -eq 'license') {
+            $maxRead = 250000
+            if ($res.size -gt $maxRead) {
+                $fs = [IO.File]::OpenRead($fi.FullName)
+                $buf = New-Object byte[] $maxRead
+                $n = $fs.Read($buf, 0, $buf.Length)
+                $fs.Close()
+                $res.content = [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+                $res.truncated = $true
+            } else {
+                $res.content = [IO.File]::ReadAllText($fi.FullName, [Text.Encoding]::UTF8)
+            }
+            $res.isText = $true
+            $res.ok = $true
+            return $res
+        }
+        if ($imgExt -contains $res.ext) {
+            if ($res.size -gt 1800000) { $res.error = '图片太大（超过 1.8MB），请用默认程序打开'; return $res }
+            $mime = switch ($res.ext) {
+                '.png' { 'image/png' } '.jpg' { 'image/jpeg' } '.jpeg' { 'image/jpeg' }
+                '.gif' { 'image/gif' } '.webp' { 'image/webp' } '.bmp' { 'image/bmp' }
+                '.ico' { 'image/x-icon' } '.svg' { 'image/svg+xml' } default { 'application/octet-stream' }
+            }
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($fi.FullName))
+            $res.dataUrl = 'data:' + $mime + ';base64,' + $b64
+            $res.isImage = $true
+            $res.ok = $true
+            return $res
+        }
+        $res.error = '暂不支持预览此类型，请用默认程序打开'
+        return $res
+    } catch { $res.error = $_.Exception.Message; return $res }
+}
+
+function Handle-Request($method, $route, $query, $bodyText, $headers) {
     if ($method -eq 'OPTIONS') { return @{ code = 204; obj = @{ ok = $true } } }
-    if ($path -eq '/' -or $path -eq '/index.html') { return @{ raw = (Join-Path $Root '01 首页.html') } }
-    $q = [uri]::UnescapeDataString($path)
-    $parts = $q.TrimStart('/') -split '\?'
-    $route = $parts[0]
+    $route = $route.TrimStart('/')
 
     switch ($route) {
-        'api/health' { return @{ code = 200; obj = @{ ok = $true; port = $Port; root = $Root; version = (Get-Version).version } } }
+        '' { return @{ raw = '01 首页.html' } }
+        'index.html' { return @{ raw = '01 首页.html' } }
+        'favicon.ico' { return @{ empty = 204 } }
+        'api/health' { return @{ code = 200; obj = @{ ok = $true; port = $Port; root = $Root; version = (Get-Version).version; name = 'HomeDesk' } } }
         'api/status' {
             $s = Get-Status
-            $s | Add-Member -Name 'config' -Value (Get-Config) -MemberType NoteProperty -Force
-            $s | Add-Member -Name 'manifest' -Value (Get-Version) -MemberType NoteProperty -Force
+            Set-Prop $s 'config' (Get-Config)
+            Set-Prop $s 'manifest' (Get-Version)
             return @{ code = 200; obj = $s }
         }
         'api/check'  { return @{ code = 200; obj = (Check-Update) } }
         'api/update' { return @{ code = 200; obj = (Apply-Update) } }
         'api/restart' {
-            # 启动新进程后让当前进程退出（页面会自动重连）
-            $py = $MyInvocation.MyCommand.Path
-            Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',"`"$py`"") -WindowStyle Hidden
+            $script:RestartRequested = $true
+            Log-Line '收到重启请求，准备重启服务'
             return @{ code = 200; obj = @{ ok = $true; message = '服务正在重启' } }
         }
         'api/config' {
+            if ($method -ne 'POST' -or -not $bodyText) { return @{ code = 400; obj = @{ ok = $false; error = 'bad request' } } }
             $b = $bodyText | ConvertFrom-Json
             $cfg = Get-Config
-            foreach ($k in @('repo','branch','apiBase','checkIntervalHours','autoCheck','autoInstall','manifestPath','tokenEnv','feedbackEmail')) {
+            foreach ($k in @('repo', 'branch', 'apiBase', 'checkIntervalHours', 'autoCheck', 'autoInstall', 'manifestPath', 'tokenEnv', 'feedbackEmail')) {
                 if ($b.PSObject.Properties.Name -contains $k) { $cfg | Add-Member -Name $k -Value $b.$k -MemberType NoteProperty -Force }
             }
             Write-Json $CfgFile $cfg
@@ -340,25 +544,32 @@ function Handle-Request($method, $path, $bodyText) {
         }
         'api/data' {
             if ($method -eq 'GET') {
-                $d = Read-Json $DataFile @{ tasks = @(); notes = @(); cards = @(); settings = @{} }
+                $d = Read-Json $DataFile $null
+                if ($null -eq $d) { return @{ code = 200; obj = @{ exists = $false } } }
                 return @{ code = 200; obj = $d }
             }
             if ($bodyText) {
-                [IO.File]::WriteAllText($DataFile, $bodyText, (New-Object Text.UTF8Encoding($false)))
-                return @{ code = 200; obj = @{ ok = $true } }
+                try {
+                    $null = $bodyText | ConvertFrom-Json
+                    $tmp = $DataFile + '.tmp'
+                    [IO.File]::WriteAllText($tmp, $bodyText, (New-Object Text.UTF8Encoding($false)))
+                    if (Test-Path -LiteralPath $DataFile) { Remove-Item -LiteralPath $DataFile -Force }
+                    Move-Item -LiteralPath $tmp -Destination $DataFile -Force
+                    return @{ code = 200; obj = @{ ok = $true } }
+                } catch { return @{ code = 400; obj = @{ ok = $false; error = $_.Exception.Message } } }
             }
-            return @{ code = 400; obj = @{ ok = $false } }
+            return @{ code = 400; obj = @{ ok = $false; error = 'empty body' } }
         }
         'api/diag' {
             $st = Get-Status
             $logTail = ''
             if (Test-Path -LiteralPath $LogFile) {
-                $logTail = ((Get-Content -LiteralPath $LogFile -Tail 6 -Encoding UTF8) -join "`n")
+                $logTail = ((Get-Content -LiteralPath $LogFile -Tail 12 -Encoding UTF8) -join "`n")
             }
             return @{ code = 200; obj = @{
                 ok = $true; version = (Get-Version).version; state = [string]$st.state;
                 checkedAt = [string]$st.checkedAt; checkError = [string]$st.checkError;
-                logTail = $logTail
+                logTail = $logTail; root = $Root; port = $Port
             } }
         }
         'api/feedback' {
@@ -367,8 +578,9 @@ function Handle-Request($method, $path, $bodyText) {
                 if (Test-Path -LiteralPath $FeedbackFile) {
                     $count = @((Get-Content -LiteralPath $FeedbackFile -Encoding UTF8) | Where-Object { $_ -like '### *' }).Count
                 }
-                return @{ code = 200; obj = @{ ok = $true; count = $count } }
+                return @{ code = 200; obj = @{ ok = $true; count = $count; email = [string](Get-Config).feedbackEmail } }
             }
+            if (-not $bodyText) { return @{ code = 400; obj = @{ ok = $false; error = '反馈内容不能为空' } } }
             $b = $bodyText | ConvertFrom-Json
             $content = [string]$b.content
             if (-not $content.Trim()) { return @{ code = 400; obj = @{ ok = $false; error = '反馈内容不能为空' } } }
@@ -379,26 +591,24 @@ function Handle-Request($method, $path, $bodyText) {
             $at = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
             $bodyLines = ($content -replace "`r`n", "`n" -replace "`n", "`n> ")
             $lines = @(
-                '',
-                "### $at · $kind",
-                "- 版本：v$((Get-Version).version)",
+                '', "### $at · $kind", "- 版本：v$((Get-Version).version)",
                 "- 联系方式：$(if ($contact.Trim()) { $contact } else { '未填写' })",
-                '- 内容：',
-                "> $bodyLines",
-                ''
+                '- 内容：', "> $bodyLines", ''
             )
-            $line = $lines -join "`r`n"
+            $line = ($lines -join "`r`n")
             [IO.File]::AppendAllText($FeedbackFile, $line, (New-Object Text.UTF8Encoding($false)))
             Log-Line '本机已留档一条用户反馈'
             return @{ code = 200; obj = @{ ok = $true; saved = $true; at = $at } }
         }
         'api/tool/hash' {
+            if (-not $bodyText) { return @{ code = 400; obj = @{ ok = $false; error = 'empty body' } } }
             $b = $bodyText | ConvertFrom-Json
             $res = @()
             foreach ($f in @($b.files)) {
-                if (Test-Path -LiteralPath $f) {
-                    $res += @{ file = $f; sha256 = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant(); size = (Get-Item -LiteralPath $f).Length }
-                } else { $res += @{ file = $f; error = 'not found' } }
+                $ff = Clean-Path $f
+                if ($ff -and (Test-Path -LiteralPath $ff -PathType Leaf)) {
+                    $res += @{ file = $ff; sha256 = (Get-FileHash -LiteralPath $ff -Algorithm SHA256).Hash.ToLowerInvariant(); size = [int64](Get-Item -LiteralPath $ff).Length }
+                } else { $res += @{ file = $ff; error = 'not found' } }
             }
             return @{ code = 200; obj = @{ ok = $true; results = $res } }
         }
@@ -410,48 +620,105 @@ function Handle-Request($method, $path, $bodyText) {
                 return @{ code = 200; obj = @{ ok = $true; online = $false } }
             }
         }
+        'api/fs/scan' {
+            $p = QParam $query 'path'
+            return @{ code = 200; obj = (Scan-Folder $p) }
+        }
+        'api/fs/list' {
+            $p = QParam $query 'path'
+            return @{ code = 200; obj = (List-Folder $p) }
+        }
+        'api/fs/read' {
+            $p = QParam $query 'path'
+            return @{ code = 200; obj = (Read-TextFile $p) }
+        }
+        'api/open' {
+            if (-not $bodyText) { return @{ code = 400; obj = @{ ok = $false; error = 'empty body' } } }
+            $b = $bodyText | ConvertFrom-Json
+            $p = Clean-Path $b.path
+            if (-not $p -or -not (Test-Path -LiteralPath $p)) { return @{ code = 404; obj = @{ ok = $false; error = '路径不存在' } } }
+            try {
+                if ($b.reveal -and -not (Test-Path -LiteralPath $p -PathType Container)) {
+                    Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $p + '"')
+                } elseif (Test-Path -LiteralPath $p -PathType Container) {
+                    Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $p + '"')
+                } else {
+                    Start-Process -FilePath $p
+                }
+                return @{ code = 200; obj = @{ ok = $true } }
+            } catch { return @{ code = 200; obj = @{ ok = $false; error = $_.Exception.Message } } }
+        }
+        'api/pick-folder' {
+            $id = [guid]::NewGuid().ToString('N')
+            $jobFile = Join-Path $env:TEMP ('homedesk-pick-' + $id + '.txt')
+            $q = $jobFile.Replace("'", "''")
+            $code = "Add-Type -AssemblyName System.Windows.Forms; `$d = New-Object System.Windows.Forms.FolderBrowserDialog; `$d.Description = '选择要关联的项目文件夹'; `$d.ShowNewFolderButton = `$true; if (`$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [IO.File]::WriteAllText('$q', `$d.SelectedPath, [Text.Encoding]::UTF8) } else { [IO.File]::WriteAllText('$q', 'CANCEL', [Text.Encoding]::UTF8) }"
+            try {
+                Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', $code) -WindowStyle Hidden
+            } catch { return @{ code = 500; obj = @{ ok = $false; error = $_.Exception.Message } } }
+            return @{ code = 200; obj = @{ ok = $true; id = $id } }
+        }
+        'api/pick-folder/result' {
+            $id = QParam $query 'id'
+            if ($id -notmatch '^[a-f0-9]{32}$') { return @{ code = 400; obj = @{ ok = $false; error = 'bad id' } } }
+            $f = Join-Path $env:TEMP ('homedesk-pick-' + $id + '.txt')
+            if (-not (Test-Path -LiteralPath $f)) { return @{ code = 200; obj = @{ ok = $true; done = $false } } }
+            $txt = ''
+            try { $txt = [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8).Trim() } catch {}
+            try { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } catch {}
+            if (-not $txt -or $txt -eq 'CANCEL') { return @{ code = 200; obj = @{ ok = $true; done = $true; cancelled = $true } } }
+            return @{ code = 200; obj = @{ ok = $true; done = $true; cancelled = $false; path = $txt } }
+        }
         default {
-            if ($route -match '\.(html|json)$') { return @{ raw = (Join-Path $Root ([IO.Path]::GetFileName($route))) } }
+            if ($route -match '^(01 首页\.html|06 妙招库\.json|04 版本清单\.json)$') { return @{ raw = $route } }
+            if ($route -match '\.(html|json)$') { return @{ raw = ([IO.Path]::GetFileName($route)) } }
             return @{ code = 404; obj = @{ ok = $false; error = 'unknown route' } }
         }
     }
 }
 
 function Read-HttpRequest($client) {
-    $client.ReceiveTimeout = 4000
-    $client.SendTimeout = 4000
+    $client.ReceiveTimeout = 6000
+    $client.SendTimeout = 6000
     $stream = $client.GetStream()
+    $ms = New-Object System.IO.MemoryStream
     $buf = New-Object byte[] 8192
-    $sb = New-Object Text.StringBuilder
-    $headerDone = $false
+    $headerEnd = -1
     $contentLength = 0
-    $bodyBytes = New-Object byte[] 0
     while ($true) {
         $n = $stream.Read($buf, 0, $buf.Length)
         if ($n -le 0) { break }
-        [void]$sb.Append([Text.Encoding]::UTF8.GetString($buf, 0, $n))
-        if (-not $headerDone) {
-            $text = $sb.ToString()
-            $idx = $text.IndexOf("`r`n`r`n")
+        $ms.Write($buf, 0, $n)
+        if ($headerEnd -lt 0) {
+            $arr = $ms.ToArray()
+            $s = [Text.Encoding]::ASCII.GetString($arr)
+            $idx = $s.IndexOf("`r`n`r`n")
             if ($idx -ge 0) {
-                $headerDone = $true
-                $head = $text.Substring(0, $idx)
+                $headerEnd = $idx + 4
+                $head = $s.Substring(0, $idx)
                 $m = [regex]::Match($head, '(?im)^Content-Length:\s*(\d+)')
                 if ($m.Success) { $contentLength = [int]$m.Groups[1].Value }
-                if ($contentLength -gt 4194304) { throw 'request too large' }
-                $extra = $text.Substring($idx + 4)
-                if ($extra.Length) { $bodyBytes = [Text.Encoding]::UTF8.GetBytes($extra) }
+                if ($contentLength -gt 8388608) { throw 'request too large' }
             }
-        } else {
-            $bodyBytes += $buf[0..($n-1)]
         }
-        if ($headerDone -and $bodyBytes.Length -ge $contentLength) { break }
-        if ($sb.Length -gt 5000000) { throw 'header too large' }
+        if ($headerEnd -ge 0 -and (($ms.Length - $headerEnd) -ge $contentLength)) { break }
+        if ($ms.Length -gt 9000000) { throw 'request too large' }
     }
-    $headText = $sb.ToString()
-    $first = ($headText -split "`r`n")[0]
-    $fm = [regex]::Match($first, '^(\S+)\s+(\S+)')
-    return @{ method = $fm.Groups[1].Value; path = $fm.Groups[2].Value; body = [Text.Encoding]::UTF8.GetString($bodyBytes) }
+    $all = $ms.ToArray()
+    if ($headerEnd -lt 0) { throw 'bad request' }
+    $headText = [Text.Encoding]::ASCII.GetString($all, 0, ($headerEnd - 4))
+    $lines = $headText -split "`r`n"
+    $fm = [regex]::Match($lines[0], '^(\S+)\s+(\S+)')
+    $headers = @{}
+    for ($i = 1; $i -lt $lines.Count; $i++) {
+        $hm = [regex]::Match($lines[$i], '^([^:]+):\s*(.*)$')
+        if ($hm.Success) { $headers[$hm.Groups[1].Value.Trim().ToLower()] = $hm.Groups[2].Value.Trim() }
+    }
+    $bodyLen = $all.Length - $headerEnd
+    if ($bodyLen -gt $contentLength) { $bodyLen = $contentLength }
+    $body = ''
+    if ($bodyLen -gt 0) { $body = [Text.Encoding]::UTF8.GetString($all, $headerEnd, $bodyLen) }
+    return @{ method = $fm.Groups[1].Value.ToUpper(); path = $fm.Groups[2].Value; body = $body; headers = $headers }
 }
 
 if ($Once) {
@@ -465,52 +732,77 @@ try { $listener.Start() } catch {
     Log-Line "端口 $Port 已被占用，服务未启动：$($_.Exception.Message)"
     exit 1
 }
-Log-Line "服务启动，端口 $Port"
+Log-Line "服务启动 v$((Get-Version).version)，端口 $Port"
 Save-Status (Get-Status)
 
-$cfg = Get-Config
-$intervalHours = 6
-if ($cfg.checkIntervalHours) { $intervalHours = [double]$cfg.checkIntervalHours }
-if ($intervalHours -lt 0.1) { $intervalHours = 0.1 }
 $lastCheck = [DateTime]::MinValue
 $st = Get-Status
 if ($st.checkedAt) {
     try { $lastCheck = [datetime]::Parse($st.checkedAt) } catch {}
 }
-# 首次启动 20 秒后做一次检查；此后按配置间隔
-if ($lastCheck -eq [DateTime]::MinValue) { $lastCheck = (Get-Date).AddSeconds(-$intervalHours * 3600 + 20) }
+$initCfg = Get-Config
+$initInterval = 6
+if ($initCfg -and $initCfg.checkIntervalHours) { $initInterval = [double]$initCfg.checkIntervalHours }
+if ($initInterval -lt 0.1) { $initInterval = 0.1 }
+if ($lastCheck -eq [DateTime]::MinValue) { $lastCheck = (Get-Date).AddSeconds(-($initInterval * 3600) + 20) }
 
 try {
     while ($true) {
         if (Test-Path -LiteralPath $StopFile) { Remove-Item -LiteralPath $StopFile -Force; break }
         if ($listener.Pending()) {
+            $client = $null
             try {
                 $client = $listener.AcceptTcpClient()
                 $req = Read-HttpRequest $client
-                $res = Handle-Request $req.method $req.path $req.body
-                if ($res.ContainsKey('raw')) { Serve-Static $client $res.raw }
-                elseif ($res.ContainsKey('code')) { Respond-Json $client $res.code $res.obj }
-                else { Respond-Json $client 200 $res }
+                $rawPath = [string]$req.path
+                $qi = $rawPath.IndexOf('?')
+                $routePart = $rawPath
+                $query = ''
+                if ($qi -ge 0) { $routePart = $rawPath.Substring(0, $qi); $query = $rawPath.Substring($qi + 1) }
+                $route = [uri]::UnescapeDataString($routePart)
+                $origin = ''
+                if ($req.headers.ContainsKey('origin')) { $origin = [string]$req.headers['origin'] }
+                if ($route.StartsWith('/api/') -and $origin -and $origin -ne "http://127.0.0.1:$Port" -and $origin -ne "http://localhost:$Port") {
+                    Respond-Json $client 403 @{ ok = $false; error = 'forbidden origin' }
+                } else {
+                    $res = Handle-Request $req.method $route $query $req.body $req.headers
+                    if ($res.ContainsKey('raw')) { Serve-File $client (Join-Path $Root $res.raw) }
+                    elseif ($res.ContainsKey('empty')) { Write-Empty $client $res.empty }
+                    elseif ($res.ContainsKey('code')) { Respond-Json $client $res.code $res.obj }
+                    else { Respond-Json $client 200 $res }
+                }
             } catch {
-                try { Respond-Json $client 500 @{ ok = $false; error = $_.Exception.Message } } catch {}
+                try { if ($client) { Respond-Json $client 500 @{ ok = $false; error = $_.Exception.Message } } } catch {}
+            } finally {
+                try { if ($client) { $client.Close() } } catch {}
             }
+            if ($script:RestartRequested) { break }
         }
         $cfg = Get-Config
         $intervalHours = 6
-        if ($cfg.checkIntervalHours) { $intervalHours = [double]$cfg.checkIntervalHours }
+        if ($cfg -and $cfg.checkIntervalHours) { $intervalHours = [double]$cfg.checkIntervalHours }
         if ($intervalHours -lt 0.1) { $intervalHours = 0.1 }
         $autoCheck = $true
-        if ($cfg.PSObject.Properties.Name -contains 'autoCheck') { $autoCheck = [bool]$cfg.autoCheck }
+        if ($cfg -and ($cfg.PSObject.Properties.Name -contains 'autoCheck')) { $autoCheck = [bool]$cfg.autoCheck }
         $autoInstall = $false
-        if ($cfg.PSObject.Properties.Name -contains 'autoInstall') { $autoInstall = [bool]$cfg.autoInstall }
+        if ($cfg -and ($cfg.PSObject.Properties.Name -contains 'autoInstall')) { $autoInstall = [bool]$cfg.autoInstall }
         if ($autoCheck -and ((Get-Date) - $lastCheck).TotalSeconds -ge ($intervalHours * 3600)) {
-            $lastCheck = Get-Date
-            $r = Check-Update
-            if ($autoInstall -and $r.hasUpdate) { Apply-Update | Out-Null }
+            if ((Get-Date) -ge $lastCheck) {
+                $lastCheck = Get-Date
+                $r = Check-Update
+                if ($autoInstall -and $r.hasUpdate) { Apply-Update | Out-Null }
+            }
         }
-        Start-Sleep -Milliseconds 200
+        Start-Sleep -Milliseconds 120
     }
 } finally {
-    $listener.Stop()
+    try { $listener.Stop() } catch {}
     Log-Line '服务已停止'
+    if ($script:RestartRequested) {
+        Start-Sleep -Milliseconds 500
+        $svcPath = $PSCommandPath
+        try {
+            Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$svcPath`"" -WindowStyle Hidden
+        } catch {}
+    }
 }
