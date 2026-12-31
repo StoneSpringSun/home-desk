@@ -2356,7 +2356,7 @@ async function restartService() {
    ============================================================ */
 function openSettings() {
   const s = DATA.settings || {}; const ver = (STATUS.manifest && STATUS.manifest.version) || '—';
-  const cfg = STATUS.config || {}; const email = cfg.feedbackEmail || FEEDBACK_EMAIL; const repo = cfg.repo || 'LoveLittleStar/home-desk';
+  const cfg = STATUS.config || {}; const email = cfg.feedbackEmail || FEEDBACK_EMAIL; const repo = cfg.repo || 'StoneSpringSun/home-desk';
   const modeNow = s.mode || 'auto';
   const boardRows = DATA.boards.map(b => `<div class="row" style="margin-bottom:6px" data-brow="${esc(b.id)}"><input class="inp" data-bicon value="${esc(b.icon || '✨')}" maxlength="4" style="width:46px;text-align:center;padding:6px"><input class="inp" data-bname value="${esc(b.name)}" style="flex:1;padding:6px 9px"><button class="btn sm" data-bsave="${esc(b.id)}">保存</button><button class="btn sm danger" data-bdel="${esc(b.id)}" ${DATA.boards.length < 2 ? 'disabled' : ''}>删除</button></div>`).join('');
   openModal('设置', `<div class="set-grid">
